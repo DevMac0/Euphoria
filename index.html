@@ -670,8 +670,10 @@ me.src=URL.createObjectURL(s.blob);me.playbackRate=FX[curFx].r;tellPhone(s);draw
 onAll(a=>a.addEventListener('playing',()=>{if(a!==audio||!hold)return;const t=hold.t;hold=null;if(a.currentTime<t-1.5)a.currentTime=t}));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveLast()});addEventListener('pagehide',saveLast);
 // Tells the lock screen how long the song is and where it is, so its slider is right and can be dragged
-function lockPos(){if(!('mediaSession'in navigator))return;const m=navigator.mediaSession,D=audio.duration;m.playbackState=!curId?'none':audio.paused?'paused':'playing';
-try{if(curId&&isFinite(D)&&D>0)m.setPositionState({duration:D,playbackRate:audio.playbackRate||1,position:Math.min(at(),D)});else m.setPositionState()}catch{}}
+// Never set playbackState here: on an iPhone that hands the lock screen to something that cannot move songs, so dragging the bar would do nothing. The phone sees by itself if a song plays.
+// The phone skips a new position that is less than 5 seconds off, unless the length changes too: that is what the thousandth of a second is for
+let lockN=0,lockAt=0;function lockPos(soft){if(!('mediaSession'in navigator))return;const m=navigator.mediaSession,D=audio.duration;lockAt=Date.now();if(!soft)lockN=.001-lockN;
+try{if(curId&&isFinite(D)&&D>0)m.setPositionState({duration:D+lockN,playbackRate:audio.playbackRate||1,position:Math.min(at(),D)});else m.setPositionState()}catch{}}
 // AirPlay mode: the song moves to the player in memory, and everything you hear goes into a live stream that the iPhone can send to an Apple TV. Crossfade rests meanwhile
 let direct=false;
 function setDirect(on){if(on===direct)return;const s=byId.get(curId),t=at(),run=!audio.paused;if(broken)rebuild();if(run||on)wake();else setupAudio();const old=audio;hold=null;endFade();direct=on;out.disconnect();
@@ -690,7 +692,7 @@ const atEnd=()=>rep==='off'&&queue.indexOf(curId)===queue.length-1;
 onAll(a=>{a.onplay=()=>{if(a===audio)onPlay()};a.onpause=()=>{if(a===audio)onPause(a)};
 a.onloadedmetadata=a.onplaying=a.onseeked=a.onratechange=()=>{if(a===audio)lockPos()};
 a.onended=()=>{if(a!==audio||atEnd())return;go(1)};
-a.ontimeupdate=()=>{if(a!==audio)return;const D=a.duration;drawTime();if(!a.paused&&ctx&&!heard_(a))return;listen(a);if(!a.paused&&Date.now()-savedAt>3000)saveLast();
+a.ontimeupdate=()=>{if(a!==audio)return;const D=a.duration;drawTime();if(!a.paused&&ctx&&!heard_(a))return;listen(a);if(!a.paused&&Date.now()-lockAt>1000)lockPos(true);if(!a.paused&&Date.now()-savedAt>3000)saveLast();
 if(direct&&!a.paused&&rep!=='one'&&D-a.currentTime<25&&!atEnd()){const n=byId.get(peek());if(n)air.warm(n.id,n.blob)}
 if(!xf||direct||fadeT||dragging||a.paused||rep==='one'||!isFinite(D)||atEnd())return;
 const left=(D-a.currentTime)/a.playbackRate,len=Math.min(xf,D/a.playbackRate/3);if(left<len+15)prepare();
