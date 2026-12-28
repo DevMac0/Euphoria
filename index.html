@@ -10,9 +10,10 @@
 <meta name="theme-color" content="#1c2433">
 <title>Euphoria</title>
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon.png">
-<link rel="apple-touch-icon" href="icon.png">
-<script>if(navigator.standalone||matchMedia('(display-mode:standalone)').matches)document.documentElement.classList.add('app');try{document.documentElement.dataset.theme=localStorage.getItem('euphoriaLook')==='dark'?'dark':'light'}catch{}</script>
+<link rel="icon" href="icon.png?v=2">
+<link rel="apple-touch-icon" href="icon.png?v=2">
+<link rel="apple-touch-startup-image" media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="start.png">
+<script>if(navigator.standalone||matchMedia('(display-mode:standalone)').matches)document.documentElement.classList.add('app');try{document.documentElement.dataset.theme=localStorage.getItem('euphoriaLook')==='dark'?'dark':'light';const c=JSON.parse(localStorage.getItem('euphoriaTint'));if(c){document.documentElement.style.backgroundColor=c[1];document.querySelector('meta[name=theme-color]').content=c[0]}}catch{}</script>
 <style>
 :root{--acc:#ffd0a8;--ink:#fff;--sub:rgba(255,255,255,.88);--line:rgba(255,255,255,.14);--fill:rgba(255,255,255,.17);--btn:#fff;--faint:rgba(255,255,255,.6);--track:rgba(255,255,255,.28);--safeB:env(safe-area-inset-bottom,0px);--safeT:env(safe-area-inset-top,0px);--top:calc(var(--safeT) + 10px);--bot:max(14px,calc(var(--safeB) - 8px));--side:10px;color-scheme:dark}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -27,7 +28,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke
 svg .f{fill:currentColor;stroke:none}
 .ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sub{color:var(--sub);font-size:13px}
-#pick,#pickArt{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+#pick,#pickArt,#pickBk{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
 [hidden]{display:none!important}
 
 /* The moving background */
@@ -46,8 +47,12 @@ body:has(#sheet.open) #bg div,body:has(#askV.open) #bg div{animation-play-state:
 
 /* Side bar, window, bottom bar */
 #tabs{position:fixed;z-index:4;left:calc(var(--side) + env(safe-area-inset-left,0px));top:calc((100% + var(--top) - var(--bot) - 78px)/2);transform:translateY(-50%);width:56px;border-radius:28px;padding:5px;display:flex;flex-direction:column;gap:6px}
-#tabs button{width:46px;height:46px;border-radius:23px;display:flex;align-items:center;justify-content:center;transition:background-color .3s}
+#tabs button{width:46px;height:46px;border-radius:23px;display:flex;align-items:center;justify-content:center}
 #tabs button.on{background:rgba(255,255,255,.26)}
+/* The glass bubble: while it moves, the canvas draws the bar and only the shadow of the real bar stays */
+#tabs{touch-action:none;-webkit-touch-callout:none}
+#lens{position:fixed;z-index:4;left:calc(var(--side) + env(safe-area-inset-left,0px) - 26px);top:calc((100% + var(--top) - var(--bot) - 78px)/2);transform:translateY(-50%);pointer-events:none;visibility:hidden}#lens.lift{visibility:visible}
+#tabs.lift{background:none;box-shadow:0 18px 44px rgba(0,0,0,.3)}#tabs.lift button{background:none}#tabs.lift svg{opacity:0}#tabs.up,#lens.up{transform:translateY(-50%) scale(1.035)}
 #page{position:fixed;left:calc(var(--side) + 66px + env(safe-area-inset-left,0px));right:calc(var(--side) + env(safe-area-inset-right,0px));top:var(--top);bottom:calc(var(--bot) + 78px);border-radius:34px;overflow:hidden auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:18px 14px 20px;scrollbar-width:none}
 #page::-webkit-scrollbar{display:none}
 #dock{position:fixed;z-index:5;left:calc(var(--side) + env(safe-area-inset-left,0px));right:calc(var(--side) + env(safe-area-inset-right,0px));bottom:var(--bot);height:64px;border-radius:32px;padding:0 8px 0 6px;display:flex;align-items:center}
@@ -57,8 +62,8 @@ body:has(#sheet.open) #bg div,body:has(#askV.open) #bg div{animation-play-state:
 #mini .cov{width:38px;border-radius:19px}
 #mini .bar{display:block;height:3px;margin-top:6px;border-radius:2px;background:linear-gradient(var(--acc),var(--acc)) 0/var(--p,0%) 100% no-repeat,var(--track)}
 #mini:not(.on) #miniMain{padding-left:18px;font-weight:500}
-#tabs,#page,#dock{transition:opacity .22s,visibility 0s,background-color .3s}
-body.np #tabs,body.np #page,body.np #dock{opacity:0;visibility:hidden;transition:opacity .22s,visibility 0s .22s}
+#page,#dock{transition:opacity .22s,visibility 0s,background-color .3s}#tabs,#lens{transition:opacity .22s,visibility 0s,transform .3s cubic-bezier(.3,1.4,.5,1)}
+body.np #tabs,body.np #lens,body.np #page,body.np #dock{opacity:0;visibility:hidden;transition:opacity .22s,visibility 0s .22s}
 
 /* Movement. These classes are only on for a moment, when you change screen */
 #page.in .pg{animation:in .24s cubic-bezier(.2,.8,.2,1)}#page.out .pg{animation:out .24s cubic-bezier(.2,.8,.2,1)}
@@ -230,8 +235,9 @@ h4{font-size:15px;margin:20px 4px 10px}
 <body>
 <div id="bg" aria-hidden="true"><div><canvas></canvas><canvas></canvas><canvas></canvas></div></div>
 <input type="file" id="pick" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg" multiple aria-label="Add music" tabindex="-1">
+<input type="file" id="pickBk" multiple aria-label="Open a backup" tabindex="-1">
 <input type="file" id="pickArt" accept="image/*" aria-label="Choose cover" tabindex="-1">
-<nav id="tabs" class="w" aria-label="Main"></nav>
+<nav id="tabs" class="w" aria-label="Main"></nav><canvas id="lens" aria-hidden="true"></canvas>
 <main id="page" class="w"></main>
 
 <div id="dock" class="w"><button class="ib" data-a="prev" aria-label="Previous" id="miniPrev"></button><button class="ib pp" data-a="toggle" aria-label="Play"></button><button class="ib" data-a="next" aria-label="Next" id="miniNext"></button><div id="mini" class="d"><button class="main" data-a="openFull" id="miniMain" aria-label="Open music player"><span class="tx ell">Pick a song</span></button></div></div>
@@ -279,7 +285,7 @@ this.#wait=g.p.then(b=>{if(this.#key!==g.key)throw new DOMException('','AbortErr
 removeAttribute(n){if(n==='src')this.#drop()}
 load(){}
 #drop(){this.#stop();this.#key=this.#given=this.#buf=this.#wait=null;this.#src='';this.#pos=0;this.duration=NaN;this.paused=true}
-#stop(){const n=this.#node;this.#node=null;clearInterval(this.#tick);if(n){n.onended=null;n.stop();n.disconnect()}}
+#stop(){const n=this.#node;this.#node=null;clearInterval(this.#tick);if(n){n.onended=null;try{n.stop()}catch{}n.disconnect()}}
 #start(){if(this.#node||!this.#buf)return;if(this.#pos>=this.duration-.02)this.#pos=0;const n=this.#node=ctx.createBufferSource();n.buffer=this.#buf;n.playbackRate.value=this.#rate;n.connect(memIn);n.onended=()=>this.#end();this.#t0=ctx.currentTime;n.start(0,this.#pos);
 this.#tick=setInterval(()=>this.#say('timeupdate'),250);this.#say('playing')}
 #end(){this.#stop();if(this.loop){this.#pos=0;this.#start();this.#say('seeking','seeked');return}this.#pos=this.duration;this.paused=true;this.#say('timeupdate','pause','ended');
@@ -287,16 +293,17 @@ setTimeout(()=>{if(this.paused)mem.pause()},1500)} // after the last song the st
 async play(){if(!this.#src)throw new DOMException('','NotSupportedError');const key=this.#key;if(this.paused){this.paused=false;this.#say('play')}ctx.resume();mem.play().catch(()=>{});
 try{await this.#wait}catch(e){if(this.#key===key&&!this.paused){this.paused=true;this.#say('pause')}throw e}if(this.#key===key&&!this.paused)this.#start()}
 pause(){if(this.paused)return;this.#pos=this.currentTime;this.#stop();this.paused=true;mem.pause();this.#say('pause')}
-get currentTime(){const p=this.#pos+(this.#node?(ctx.currentTime-this.#t0)*this.#rate:0);return this.duration?Math.min(p,this.duration):p}
+get currentTime(){const p=this.#pos+(this.#node?Math.max(0,ctx.currentTime-this.#t0)*this.#rate:0);return this.duration?Math.min(p,this.duration):p}
 set currentTime(t){const run=!!this.#node;this.#stop();this.#pos=Math.max(0,this.duration?Math.min(t,this.duration-.05):t);if(run)this.#start();this.#say('seeking','seeked','timeupdate')}
 get playbackRate(){return this.#rate}
 set playbackRate(r){this.#pos=this.currentTime;if(this.#node){this.#t0=ctx.currentTime;this.#node.playbackRate.value=r}this.#rate=r;this.#say('ratechange')}
 }
 
-const $=id=>document.getElementById(id),els=[$('audio'),$('audio2')],mem=$('audio3'),air=new MemPlayer(),all=[...els,air]; // els play the files, air plays from memory for AirPlay and is heard through mem
+const $=id=>document.getElementById(id),els=[$('audio'),$('audio2')],mem=$('audio3'),air=new MemPlayer(),all=[...els,air],wires=[],onAll=f=>{wires.push(f);all.forEach(f)}; // els play the files, air plays from memory for AirPlay and is heard through mem
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const LS=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
-const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let frozen=false; // while a backup is being opened nothing old may be written over it
+const save=(k,v)=>{if(frozen)return;try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const fmt=t=>isFinite(t)?Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'):'0:00';
 const count=n=>n+(n===1?' song':' songs');
 const svg=(p,c='')=>`<svg viewBox="0 0 24 24" aria-hidden="true" class="${c}">${p}</svg>`;
@@ -308,7 +315,7 @@ play:'<path class="f" d="M7 4.6v14.8a1 1 0 0 0 1.5.86l12-7.4a1 1 0 0 0 0-1.72l-1
 pause:'<rect class="f" x="5.8" y="4.5" width="4.4" height="15" rx="1.3"/><rect class="f" x="13.8" y="4.5" width="4.4" height="15" rx="1.3"/>',
 next:'<path class="f" d="M3 7.2v9.6c0 .8.8 1.2 1.4.8l6.6-4.5v3.7c0 .8.8 1.2 1.4.8l7.9-4.8c.6-.4.6-1.2 0-1.6l-7.9-4.8c-.6-.4-1.4 0-1.4.8v3.7L4.4 6.4C3.8 6 3 6.4 3 7.2z"/>',
 prev:'<path class="f" transform="matrix(-1 0 0 1 24 0)" d="M3 7.2v9.6c0 .8.8 1.2 1.4.8l6.6-4.5v3.7c0 .8.8 1.2 1.4.8l7.9-4.8c.6-.4.6-1.2 0-1.6l-7.9-4.8c-.6-.4-1.4 0-1.4.8v3.7L4.4 6.4C3.8 6 3 6.4 3 7.2z"/>',
-stats:'<path d="M5.500 19v-6M12 19V5M18.500 19v-9.500" style="stroke-width:3"/>',now:'<circle cx="12" cy="12" r="8.3"/><path class="f" d="M10.300 8.800v6.400l5.200-3.200z"/>',clock:'<circle cx="12" cy="12" r="8.200"/><path d="M12 7.500V12l3 2"/>',grid:'<rect x="4" y="4" width="6.500" height="6.500" rx="1.600"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.600"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.600"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.600"/>',addbox:'<rect x="3.800" y="3.800" width="16.400" height="16.400" rx="4.200"/><path d="M12 8.300v7.400M8.300 12h7.400"/>',
+stats:'<path d="M5.500 19v-6M12 19V5M18.500 19v-9.500" style="stroke-width:3"/>',now:'<circle cx="12" cy="12" r="8.3"/><path class="f" d="M10.300 8.800v6.400l5.200-3.200z"/>',clock:'<circle cx="12" cy="12" r="8.200"/><path d="M12 7.500V12l3 2"/>',grid:'<rect x="4" y="4" width="6.500" height="6.500" rx="1.600"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.600"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.600"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.600"/>',backup:'<path d="M12 3.800v11.400M7.600 11l4.400 4.400 4.400-4.400M4.300 15.500v2.700a2.300 2.300 0 0 0 2.300 2.300h10.800a2.300 2.300 0 0 0 2.300-2.300v-2.700"/>',addbox:'<rect x="3.800" y="3.800" width="16.400" height="16.400" rx="4.200"/><path d="M12 8.300v7.400M8.300 12h7.400"/>',
 plus:'<path d="M12 5v14M5 12h14"/>',more:'<circle class="f" cx="5.5" cy="12" r="1.8"/><circle class="f" cx="12" cy="12" r="1.8"/><circle class="f" cx="18.5" cy="12" r="1.8"/>',
 x:'<path d="M5 5l14 14M19 5 5 19"/>',tv:'<rect x="3" y="4.500" width="18" height="12" rx="2.200"/><path d="M8.500 20h7"/><path class="f" d="M10.300 7.900v5.200l4.400-2.600z"/>',chev:'<path d="m9 5.5 6.5 6.5L9 18.5"/>',back:'<path d="M15 5 8 12l7 7"/>',check:'<path d="m5 12.8 4.6 4.6L19 7.5"/>',
 heart:'<path d="M12 19.8S4 15 4 9.4A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 8 2.2c0 5.6-8 10.4-8 10.4z"/>',
@@ -330,7 +337,7 @@ let toastT;const toast=(m,ms=2200)=>{$('toast').textContent=m;$('toast').classLi
 /* ---------- State ---------- */
 let songs=[],byId=new Map(),db,ready=false,q='',tab='home',stack=[],lists=[];
 let audio=els[0],curId=null,queue=[],order=[],dragging=false,dir=1,shown=null,wasOn=false,from='',plOpen=true; // order = the list as chosen, queue = the order it plays in
-let ctx,norms=[],faders=[],filters=[],fxNodes={},fadeT=0,spinT=0,sleepT=null,sleepM=0;
+let ctx,norms=[],faders=[],filters=[],fxNodes={},fadeT=0,sleepT=null,sleepM=0;
 let gains=LS('prismEq',[0,0,0]),curFx=LS('prismFx','Normal'),rep=LS('prismRep','all'),shuf=LS('prismShuf',false),xf=LS('prismXf',6);
 let playlists=LS('prismLists',[]),recent=LS('prismRecent',[]),played=LS('prismPlayed',null)||recent.map(id=>['song',id]),group_=null,chosen=false;
 const loved=new Set(LS('prismLoved',[]));
@@ -498,7 +505,7 @@ else if(Math.floor(day.t/60)!==min&&$('stNow'))$('stNow').innerHTML=statWeek();
 if(w-statSaved>5000)saveStats()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveStats()});addEventListener('pagehide',saveStats);
 // Moving the slider or pausing never counts as listening
-all.forEach(a=>{a.addEventListener('play',()=>{tickAt=null});a.addEventListener('seeking',()=>{if(a.loop&&tickAt?.a===a&&tickAt.t>a.duration-3&&a.currentTime<1){heard=0;counted=false}tickAt=null})});
+onAll(a=>{a.addEventListener('play',()=>{tickAt=null});a.addEventListener('seeking',()=>{if(a.loop&&tickAt?.a===a&&tickAt.t>a.duration-3&&a.currentTime<1){heard=0;counted=false}tickAt=null})});
 const longT=s=>{const m=Math.floor(s/60),h=Math.floor(m/60);return s<=0?'0 min':m<1?'Less than 1 min':(h?h+' h ':'')+(m%60||!h?m%60+' min':'')},shortT=s=>{const m=Math.floor(s/60),h=Math.floor(m/60);return h?h+'h '+m%60+'m':m+'m'};
 function statWeek(){const ds=weekDays().map(d=>({...d,t:stats[d.key]?.t||0})),max=Math.max(...ds.map(d=>d.t)),sum=ds.reduce((a,d)=>a+d.t,0);
 return`<p class="sub">You listened for</p><p class="big">${longT(sum).trim()}</p><div class="wk">${ds.map(d=>`<div class="${d.now?'now':''}" role="img" aria-label="${d.n}, ${longT(d.t).trim()}"><span class="v">${d.t>=60&&(d.t===max||d.now)?shortT(d.t):''}</span><i style="height:${max?Math.max(3,Math.round(d.t/max*96)):3}px"></i><span class="n">${d.n}</span></div>`).join('')}</div>`}
@@ -542,7 +549,7 @@ document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;$('
 /* ---------- Sound: equalizer, then effects ---------- */
 const BANDS=[{n:'Bass',f:80,t:'lowshelf'},{n:'Mids',f:1000,t:'peaking'},{n:'Treble',f:8000,t:'highshelf'}];
 const PRESETS={Flat:[0,0,0],'Bass Boost':[8,0,-1],Vocal:[-2,5,2],Bright:[-1,1,7],Night:[4,-2,-4]};
-const FX={Normal:{r:1},Slowed:{r:.85},'Slowed + Reverb':{r:.85,wet:.45},'Sped Up':{r:1.25},Nightcore:{r:1.3,bright:1},'8D Audio':{r:1,spin:1,wet:.15},'Lo-fi':{r:.95,lofi:1,wet:.1},'Concert Hall':{r:1,wet:.6},Underwater:{r:.9,water:1,wet:.3}};
+const FX={Normal:{r:1},Slowed:{r:.85},'Slowed + Reverb':{r:.85,wet:.45},'Sped Up':{r:1.25},Nightcore:{r:1.3,bright:1,need:1.5},'8D Audio':{r:1,spin:1,wet:.15,need:1.5},'Lo-fi':{r:.95,lofi:1,wet:.1},'Concert Hall':{r:1,wet:.6},Underwater:{r:.9,water:1,wet:.3}};
 if(!FX[curFx])curFx='Normal';
 let out,memIn,live=null; // out = everything you hear, memIn = where the AirPlay player joins, live = the stream for the TV
 function setupAudio(){if(ctx)return;try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{} // helps iPhone keep playing when locked
@@ -551,22 +558,28 @@ const src=ctx.createGain();out=ctx.createGain();out.connect(ctx.destination);mem
 els.forEach(a=>{if(a!==audio)a.load()}); // unlocks the second player on iPhone while we are inside a tap
 let node=src;filters=BANDS.map((b,i)=>{const f=ctx.createBiquadFilter();f.type=b.t;f.frequency.value=b.f;f.gain.value=gains[i];node.connect(f);node=f;return f});
 const tone=ctx.createBiquadFilter(),pan=ctx.createStereoPanner?ctx.createStereoPanner():ctx.createGain(),dry=ctx.createGain(),wet=ctx.createGain(),conv=ctx.createConvolver();conv.buffer=impulse(3);
-node.connect(tone);tone.connect(pan);pan.connect(dry);pan.connect(conv);conv.connect(wet);dry.connect(out);wet.connect(out);
-fxNodes={tone,pan,dry,wet};applyFx(curFx)}
+const shine=ctx.createBiquadFilter();tone.type='lowpass';tone.frequency.value=22000;shine.type='highshelf';shine.frequency.value=6000;shine.gain.value=0;node.connect(tone);tone.connect(shine);shine.connect(pan);pan.connect(dry);pan.connect(conv);conv.connect(wet);// cap = keeps boosted sound under the limit so it does not crackle (it does nothing while nothing is boosted), turn = moves 8D Audio from ear to ear
+const cap=ctx.createDynamicsCompressor(),even_=ctx.createGain(),lfo=ctx.createOscillator(),turn=ctx.createGain();cap.threshold.value=-1.5;cap.knee.value=0;cap.ratio.value=1;cap.attack.value=.001;cap.release.value=.12;dry.connect(cap);wet.connect(cap);cap.connect(even_);even_.connect(out);
+lfo.frequency.value=.16;turn.gain.value=0;lfo.connect(turn);if(pan.pan)turn.connect(pan.pan);lfo.start();
+fxNodes={tone,shine,pan,dry,wet,conv,cap,even_,turn};ctx.onstatechange=e=>{if(e.target!==ctx)return;if(ctx.state==='running'){if(!audio.paused)front();else if(!wants)quiet()}else if(ctx.state==='suspended'&&audio.paused)front()};applyFx(curFx)}
 function impulse(sec){const len=ctx.sampleRate*sec,b=ctx.createBuffer(2,len,ctx.sampleRate);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.5)}return b}
 function applyFx(name){curFx=name;save('prismFx',name);const f=FX[name];
 all.forEach(a=>{a.preservesPitch=a.webkitPreservesPitch=false;a.defaultPlaybackRate=f.r;a.playbackRate=f.r});
 if(fxNodes.tone){const{tone,pan,dry,wet}=fxNodes;
-tone.type=f.bright?'highshelf':'lowpass';tone.frequency.value=f.water?500:f.lofi?3500:f.bright?6000:22000;tone.gain.value=f.bright?4:0;
-wet.gain.value=f.wet||0;dry.gain.value=1-(f.wet||0)*.4;
-clearInterval(spinT);if(pan.pan){pan.pan.value=0;if(f.spin){let t=0;spinT=setInterval(()=>{t+=.05;pan.pan.value=Math.sin(t)},50)}}}}
-function setGains(g){gains=g;drawTiles();g.forEach((v,i)=>{if(filters[i])filters[i].gain.value=v});save('prismEq',g)}
+glide(tone.frequency,f.water?500:f.lofi?3500:22000);glide(fxNodes.shine.gain,f.bright?4:0);
+glide(wet.gain,f.wet||0);glide(dry.gain,(1-(f.wet||0)*.4)*(f.spin?.75:1));glide(fxNodes.turn.gain,f.spin?1:0);guard()}}
+const put=(p,v)=>{p.cancelScheduledValues(0);p.value=v},glide=(p,v)=>{if(ctx.state!=='running')return put(p,v);p.cancelScheduledValues(ctx.currentTime);p.setTargetAtTime(v,ctx.currentTime,.03)}; // glide = change it softly, so there is no click
+function guard(){const{cap,even_}=fxNodes;if(!cap)return;const f=FX[curFx],on=gains.some(v=>v>0)||f.wet||f.bright||f.spin;if(on!==cap.on){cap.on=on;const v=[[cap.ratio,on?20:1],[even_.gain,on?.906:1]],F=ctx.sampleRate/128,t=(Math.ceil((ctx.currentTime+.012)*F)*128-.5)/ctx.sampleRate;v.forEach(([p,x])=>ctx.state==='running'?p.setValueAtTime(x,t):put(p,x))}all.forEach(a=>{const s=lvl.get(a);if(s)setLevel(a,s[0],.03,s[1])})}
+function setGains(g){gains=g;drawTiles();g.forEach((v,i)=>{if(filters[i])glide(filters[i].gain,v)});guard();save('prismEq',g)}
 
 /* ---------- Volume normalization: loud and quiet songs play at the same volume ---------- */
 let even=LS('prismEven',true),loud=LS('prismLoud',{}),measuring=false; // loud = for each song: how loud it is, and its highest peak
 const dB=x=>10**(x/20);
 function level(id){if(!even)return 1;const m=loud[id];if(!m||m[0]==null)return dB(-5);const g=Math.max(-12,Math.min(9,-14-m[0]));return dB(g>0?Math.min(g,Math.max(0,-1-m[1])):g)}
-function setLevel(a,id,soft){const n=a===air?memIn:norms[els.indexOf(a)];if(!n)return;const g=n.gain,t=ctx.currentTime;if(soft){g.setTargetAtTime(level(id),t,soft)}else{g.cancelScheduledValues(0);g.setValueAtTime(level(id),t)}}
+// A boost needs room: a loud song is turned down by just what the boost adds, so every mode sounds exactly as it says and the voice does not dip when the drums hit
+const lvl=new WeakMap(),need=()=>{const g=gains.map(v=>Math.max(0,v)),f=FX[curFx];return Math.min(Math.max(...g),g[0]*.8+g[1]*.5+g[2]*.4)+(f.need||0)};
+const room=(id,l)=>{const n=need();return n?l*dB(-Math.max(0,n-Math.max(0,-1-(loud[id]?.[1]||0)-20*Math.log10(l)))):l};
+function setLevel(a,id,soft,l=level(id)){lvl.set(a,[id,l]);const n=a===air?memIn:norms[els.indexOf(a)];if(!n)return;const g=n.gain,t=ctx.currentTime,v=room(id,l);if(soft){g.cancelScheduledValues(t);g.setTargetAtTime(v,t,soft)}else{g.cancelScheduledValues(0);g.setValueAtTime(v,t)}}
 // Measures a song the way streaming services do (ITU BS.1770): loudness that ears notice, skipping the quiet parts
 async function measure(blob){if(blob.size>(/wav|flac|aif/i.test(blob.type)?9e7:1.8e7))return[null,0]; // very long mixes would use too much memory
 const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;let oc;try{oc=new OC(1,1,22050)}catch{oc=new OC(1,1,44100)}
@@ -596,21 +609,55 @@ const peek=()=>{const i=queue.indexOf(curId);return i<0||i===queue.length-1&&shu
 function prepare(){const id=peek(),s=byId.get(id);if(!s||pre===id||!ctx)return;const a=els[1-els.indexOf(audio)];if(a.src)URL.revokeObjectURL(a.src);a.preload='auto';a.src=URL.createObjectURL(s.blob);a.load();a.playbackRate=FX[curFx].r;setLevel(a,id);pre=id}
 const curve=up=>Float32Array.from({length:33},(_,k)=>{const x=k/32*Math.PI/2;return up?Math.sin(x):Math.cos(x)});
 const cannot=e=>toast(e.message==='long'?'This one is too long for AirPlay':'This phone cannot play that file',3500);
-const resume=()=>{setupAudio();ctx.resume();audio.play().catch(e=>{if(e.name==='NotSupportedError')cannot(e)})};
-function pauseAll(){if(fadeT)endFade();audio.pause()}
+/* ---------- Who is in charge of the sound ---------- */
+// An iPhone can stop or start a player by itself: a call, WhatsApp, Siri, another music app. These few lines make sure that
+// 1. music only plays when you asked for it, 2. a song never moves on without sound, 3. a paused Euphoria leaves the phone's sound to other apps
+let wants=false,tookAt=0,broken=false,clock=0,clockAt=0,lost=null,good=[],watch=0; // wants = you asked for music, tookAt = when the phone stopped it, lost = where the sound went away, good = the song and second that were last really heard
+const later=(ms,p)=>Promise.race([Promise.resolve(p).catch(()=>{}),new Promise(r=>setTimeout(r,ms))]);
+function wake(){setupAudio();wants=true;tookAt=0;lost=null;clock=ctx.currentTime;clockAt=performance.now();out.gain.cancelScheduledValues(0);if(ctx.state==='running')out.gain.setValueAtTime(1,clock);else{out.gain.setValueAtTime(0,clock);out.gain.setValueAtTime(0,clock+.06);out.gain.linearRampToValueAtTime(1,clock+.08)}ctx.resume().catch(()=>{});clearInterval(watch);watch=setInterval(()=>{if(ctx&&!audio.paused)heard_(audio)},500)}
+// The iPhone lets you drag the time bar on the lock screen only if the song was the last thing to start, not the sound engine, and it looks at that only when the bar is set up anew.
+// So when the engine has started, the song starts once more behind it (the first 0.06 s are silent, so you do not hear that)
+let barT=0;const bar=on=>{try{navigator.mediaSession.setActionHandler('seekto',on?onSeek:null)}catch{}};
+const onSeek=e=>{if(e.seekTime==null||!curId)return;if(fadeT)endFade();seekTo(Math.min(e.seekTime,audio.duration||e.seekTime));drawTime();lockPos()};
+function front(){if(direct||!curId||!audio.src||fadeT)return;const me=audio;if(me.paused){me.pause();lockPos();return}
+me.pause();if(!hold&&me.currentTime>0&&me.currentTime<.4)me.currentTime=0;me.play().catch(e=>{if(audio===me&&me.paused&&e.name!=='AbortError'){wants=false;quiet();drawState()}});
+clearTimeout(barT);barT=setTimeout(()=>{bar(false);setTimeout(bar,80,true)},400)}
+// Silence at once, without an echo ringing out, and the sound engine off
+function quiet(){if(!ctx||!audio.paused)return;lost=null;clearInterval(watch);out.gain.cancelScheduledValues(0);out.gain.setValueAtTime(0,ctx.currentTime);
+if(FX[curFx].wet&&ctx.state==='running'){const{pan,wet,conv}=fxNodes,n=ctx.createConvolver();n.buffer=conv.buffer;pan.disconnect(conv);conv.disconnect();pan.connect(n);n.connect(wet);fxNodes.conv=n}
+if(ctx.state!=='suspended')ctx.suspend().catch(()=>{})}
+// While a song moves, the clock of the sound engine must move too. If it stands still nothing is heard: try to wake it, and if that fails, pause and go back to where the sound went away
+function heard_(a){const w=performance.now(),run=ctx.state==='running';
+if(run&&ctx.currentTime!==clock){clock=ctx.currentTime;clockAt=w;if(!lost)good=[curId,a.currentTime];if(lost){const l=lost;lost=null;if(!direct&&l.id===curId&&a.currentTime-l.t>.5)a.currentTime=l.t}return true}
+if(w-clockAt<(run?2000:600))return!lost;
+if(!lost){lost={id:curId,w,t:good[0]===curId?Math.min(a.currentTime,good[1]):a.currentTime};const c=ctx;(run?later(400,c.suspend()):Promise.resolve()).then(()=>{if(c===ctx&&wants)c.resume().catch(()=>{})})}
+else if(w-lost.w>(run?4500:2800)){const l=lost;broken=true;pauseAll();if(l.id===curId&&!direct)a.currentTime=l.t;toast('Another app is using the sound. Tap play to try again',4500)}
+return false}
+// After that, the next tap on play builds a new sound engine with new players, so the app never has to be closed to get the sound back
+function rebuild(){broken=false;if(!ctx)return;const s=byId.get(curId),t=at(),d=audio.duration||hold?.d||0,old=ctx;endFade();pre=0;air.pause();
+els.forEach((a,k)=>{const n=document.createElement('audio');n.id=a.id;n.setAttribute('playsinline','');n.setAttribute('x-webkit-wirelessvideoplaybackdisabled','');n.preload=a.preload;n.loop=rep==='one';a.replaceWith(n);if(audio===a)audio=n;els[k]=all[k]=n;release(a);wires.forEach(f=>f(n))});
+ctx=null;live=null;norms=[];faders=[];filters=[];fxNodes={};old.close().catch(()=>{});setupAudio();
+if(direct){out.disconnect();live=ctx.createMediaStreamDestination();out.connect(live);mem.srcObject=live.stream}
+else if(s){const me=audio;hold={t,d};me.addEventListener('loadedmetadata',()=>{if(audio===me&&hold)me.currentTime=hold.t},{once:true});me.src=URL.createObjectURL(s.blob);me.playbackRate=FX[curFx].r;setLevel(me,s.id)}}
+const resume=()=>{if(!curId)return;if(broken)rebuild();wake();const me=audio;me.play().catch(e=>{if(audio!==me||!me.paused)return;if(e.name==='NotSupportedError')cannot(e);if(e.name!=='AbortError'){wants=false;quiet();drawState()}})};
+function pauseAll(){wants=false;tookAt=0;if(fadeT)endFade();audio.pause();quiet()}
+function onPlay(){if(!wants){if(!tookAt||Date.now()-tookAt>6e5){audio.pause();return}wake()}drawState();lockPos();saveLast()} // the phone may only go on with music that it stopped itself, and not after a long time
+function onPause(a){if(!a.paused)return;if(a.ended&&!atEnd())return;if(wants){wants=false;tookAt=a.ended?0:Date.now();if(fadeT)endFade()}quiet();drawState();lockPos();saveLast()}
+function backAgain(){if(document.hidden)return;if(!audio.paused&&!wants)audio.pause();if(audio.paused)quiet();drawState();drawTime();lockPos()}
+document.addEventListener('visibilitychange',backAgain);addEventListener('pageshow',backAgain);
 function clearPlayer(){pauseAll();endFade();hold=null;release(audio);curId=null;save('prismLast',null);queue=[];order=[];drawNow();lockPos()}
 function setQueue(ids,first){order=[...ids];queue=shuf?[first,...mix(ids.filter(i=>i!==first))]:[...ids]}
 function source(){const h=here();return h.t==='playlist'?playlists.find(p=>p.id===h.id)?.name:h.t==='artist'||h.t==='album'?h.id:{added:'Recently Added',songs:'Songs',fav:'Favourites'}[h.t]||(tab==='search'?'Search':tab==='stats'?'Most Played':'Your Library')}
 function playList(ids,first,tap){dir=1;if(!ids.length)return;from=source();const h=here();group_=['album','playlist','artist'].includes(h.t)?[h.t,h.id]:null;chosen=first!=null&&(tap||true);first??=shuf?ids[Math.floor(Math.random()*ids.length)]:ids[0];setQueue(ids,first);playId(first)}
-function playId(id,fade=0){const s=byId.get(id);if(!s)return;setupAudio();ctx.resume();if(direct)fade=0;const old=audio,use=!direct&&pre===id;endFade(use);pre=0;
+function playId(id,fade=0){const s=byId.get(id);if(!s)return;if(broken)rebuild();wake();if(direct)fade=0;const old=audio,use=!direct&&pre===id;endFade(use);pre=0;
 if(use&&!fade){audio=els[1-els.indexOf(old)];endFade()}
 else if(fade){audio=els[1-els.indexOf(old)];const t=ctx.currentTime;els.forEach((a,k)=>{const g=faders[k].gain;g.cancelScheduledValues(0);g.setValueCurveAtTime(curve(a===audio),t,fade)});fadeT=setTimeout(endFade,fade*1000+150)}
 else if(audio.src)URL.revokeObjectURL(audio.src);
 hold=null;curId=id;const me=audio;if(direct)air.want(id,s.blob);if(!use)me.src=URL.createObjectURL(s.blob);me.playbackRate=FX[curFx].r;setLevel(me,id);
-me.play().catch(err=>{if(audio!==me||curId!==id)return;if((fade||use)&&err.name==='NotAllowedError'){audio=old;playId(id)}else if(err.name==='NotSupportedError'){drawState();cannot(err)}});
+me.play().catch(err=>{if(audio!==me||curId!==id)return;if((fade||use)&&err.name==='NotAllowedError'){audio=old;playId(id)}else if(err.name!=='AbortError'){wants=false;quiet();drawState();if(err.name==='NotSupportedError')cannot(err)}});
 recent=[id,...recent.filter(i=>i!==id)].slice(0,30);save('prismRecent',recent);heard=0;counted=false;{const c=chosen;chosen=false;const[t,i]=group_&&!c?group_:['song',id];note(t,i,c)}saveQueue();saveLast();drawNow();tellPhone(s)}
 function tellPhone(s){if('mediaSession'in navigator){const m=navigator.mediaSession;m.metadata=new MediaMetadata({title:s.title,artist:who(s),album:s.album,artwork:s.art?[{src:artUrl(s),sizes:'640x640',type:'image/jpeg'}]:[]});
-m.setActionHandler('play',resume);m.setActionHandler('pause',pauseAll);m.setActionHandler('nexttrack',()=>go(1));m.setActionHandler('previoustrack',()=>go(-1));try{m.setActionHandler('seekto',e=>{if(e.seekTime==null||!curId)return;if(fadeT)endFade();seekTo(Math.min(e.seekTime,audio.duration||e.seekTime));drawTime();lockPos()})}catch{}}}
+m.setActionHandler('play',resume);m.setActionHandler('pause',pauseAll);m.setActionHandler('nexttrack',()=>go(1));m.setActionHandler('previoustrack',()=>go(-1));bar(true)}}
 // Carry on where you left off. hold = the saved second, kept until the song really plays from there
 let hold=null,savedAt=0;
 const at=()=>hold?hold.t:audio.currentTime,seekTo=t=>{if(hold)hold.t=t;audio.currentTime=t};
@@ -620,30 +667,30 @@ function carryOn(){const l=LS('prismLast',null),s=l&&byId.get(l.id);if(!s||curId
 queue=ok(Q.queue);order=ok(Q.order);from=Q.from||'';group_=Q.group||null;if(!queue.includes(s.id)||!order.includes(s.id))setQueue(byTitle().map(x=>x.id),s.id);
 curId=s.id;hold={t:l.d&&l.t>l.d-2?0:l.t||0,d:l.d||0};const me=audio;me.addEventListener('loadedmetadata',()=>{if(audio===me&&hold)me.currentTime=hold.t},{once:true});
 me.src=URL.createObjectURL(s.blob);me.playbackRate=FX[curFx].r;tellPhone(s);drawNow()}
-all.forEach(a=>a.addEventListener('playing',()=>{if(a!==audio||!hold)return;const t=hold.t;hold=null;if(a.currentTime<t-1.5)a.currentTime=t}));
+onAll(a=>a.addEventListener('playing',()=>{if(a!==audio||!hold)return;const t=hold.t;hold=null;if(a.currentTime<t-1.5)a.currentTime=t}));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveLast()});addEventListener('pagehide',saveLast);
 // Tells the lock screen how long the song is and where it is, so its slider is right and can be dragged
 function lockPos(){if(!('mediaSession'in navigator))return;const m=navigator.mediaSession,D=audio.duration;m.playbackState=!curId?'none':audio.paused?'paused':'playing';
 try{if(curId&&isFinite(D)&&D>0)m.setPositionState({duration:D,playbackRate:audio.playbackRate||1,position:Math.min(at(),D)});else m.setPositionState()}catch{}}
 // AirPlay mode: the song moves to the player in memory, and everything you hear goes into a live stream that the iPhone can send to an Apple TV. Crossfade rests meanwhile
 let direct=false;
-function setDirect(on){if(on===direct)return;setupAudio();ctx.resume();const s=byId.get(curId),t=at(),run=!audio.paused,old=audio;hold=null;endFade();direct=on;out.disconnect();
+function setDirect(on){if(on===direct)return;const s=byId.get(curId),t=at(),run=!audio.paused;if(broken)rebuild();if(run||on)wake();else setupAudio();const old=audio;hold=null;endFade();direct=on;out.disconnect();
 if(on){live??=ctx.createMediaStreamDestination();out.connect(live);mem.srcObject=live.stream;mem.play().catch(()=>{});audio=air}else{out.connect(ctx.destination);audio=els[0];endFade()}
 if(s){const me=audio;if(on)air.want(s.id,s.blob);me.src=URL.createObjectURL(s.blob);me.playbackRate=FX[curFx].r;setLevel(me,s.id);
 if(on)me.currentTime=t;else me.addEventListener('loadedmetadata',()=>{if(audio===me&&t>.3)me.currentTime=Math.min(t,me.duration||t)},{once:true});
-if(run||on)me.play().catch(e=>{if(audio===me&&e.name==='NotSupportedError')cannot(e)});else me.load()}
-if(old.src)release(old);if(!on){mem.pause();mem.srcObject=null}drawState();drawTools()}
+if(run||on)me.play().catch(e=>{if(audio===me&&me.paused&&e.name!=='AbortError'){wants=false;quiet();drawState();if(e.name==='NotSupportedError')cannot(e)}});else me.load()}
+if(old.src)release(old);if(!on){mem.pause();mem.srcObject=null}if(!s)wants=false;if(audio.paused)quiet();drawState();drawTools()}
 // The iPhone itself can stop and start the stream, for example around a phone call
-mem.addEventListener('pause',()=>{if(direct&&mem.paused&&!air.paused)air.pause()});mem.addEventListener('playing',()=>{if(direct&&!mem.paused&&air.paused&&air.src&&at()<air.duration-1)air.play().catch(()=>{})});
+mem.addEventListener('pause',()=>{if(direct&&mem.paused&&!air.paused)air.pause()});mem.addEventListener('playing',()=>{if(direct&&!mem.paused&&air.paused&&air.src&&tookAt&&at()<air.duration-1)air.play().catch(()=>{})});
 const canAir='webkitShowPlaybackTargetPicker'in HTMLMediaElement.prototype;
 function go(d,fade=0){dir=d;if(!queue.length)return playList(byTitle().map(s=>s.id));const i=queue.indexOf(curId),n=(i+d+queue.length)%queue.length;
 if(d>0&&i===queue.length-1&&shuf&&queue.length>1){const c=curId;do mix(queue);while(queue[0]===c)}
 playId(queue[n],fade)}
 const atEnd=()=>rep==='off'&&queue.indexOf(curId)===queue.length-1;
-all.forEach(a=>{a.onplay=a.onpause=()=>{if(a===audio){drawState();lockPos();saveLast()}};
+onAll(a=>{a.onplay=()=>{if(a===audio)onPlay()};a.onpause=()=>{if(a===audio)onPause(a)};
 a.onloadedmetadata=a.onplaying=a.onseeked=a.onratechange=()=>{if(a===audio)lockPos()};
 a.onended=()=>{if(a!==audio||atEnd())return;go(1)};
-a.ontimeupdate=()=>{if(a!==audio)return;const D=a.duration;drawTime();listen(a);if(!a.paused&&Date.now()-savedAt>3000)saveLast();
+a.ontimeupdate=()=>{if(a!==audio)return;const D=a.duration;drawTime();if(!a.paused&&ctx&&!heard_(a))return;listen(a);if(!a.paused&&Date.now()-savedAt>3000)saveLast();
 if(direct&&!a.paused&&rep!=='one'&&D-a.currentTime<25&&!atEnd()){const n=byId.get(peek());if(n)air.warm(n.id,n.blob)}
 if(!xf||direct||fadeT||dragging||a.paused||rep==='one'||!isFinite(D)||atEnd())return;
 const left=(D-a.currentTime)/a.playbackRate,len=Math.min(xf,D/a.playbackRate/3);if(left<len+15)prepare();
@@ -701,8 +748,7 @@ const m=await mixBg(px,(s?.id||0)%6+1);if(bgKey!==key)return;const cv=[...docume
 document.documentElement.style.setProperty('--acc',m.acc);bgTop=m.top;bgLow=m.low;barColor()}
 
 /* ---------- Light and dark mode ---------- */
-const dark=()=>document.documentElement.dataset.theme==='dark',tint=c=>`rgb(${c.map(v=>Math.round(v*(dark()?.45:1))).join()})`,barColor=()=>{document.querySelector('meta[name=theme-color]').content=tint(bgTop);document.documentElement.style.backgroundColor=tint(bgLow)};
-barColor();
+const dark=()=>document.documentElement.dataset.theme==='dark',tint=c=>`rgb(${c.map(v=>Math.round(v*(dark()?.45:1))).join()})`,barColor=()=>{document.querySelector('meta[name=theme-color]').content=tint(bgTop);document.documentElement.style.backgroundColor=tint(bgLow);if(bgKey)save('euphoriaTint',[tint(bgTop),tint(bgLow)])}; // the colours are kept, so the next start already has them
 
 /* ---------- Buttons ---------- */
 const sheetOpen=()=>$('sheet').classList.contains('open');
@@ -718,7 +764,7 @@ airPick(){setDirect(true);try{mem.webkitShowPlaybackTargetPicker()}catch{toast('
 airOff(){setDirect(false);back(1,()=>toast('AirPlay mode is off'))},
 exit:()=>A.tab('home'), // only closes the player, the music is not touched
 theme(){const h=document.documentElement;h.classList.add('fade');setTimeout(()=>h.classList.remove('fade'),450);const t=dark()?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('euphoriaLook',t)}catch{}barColor();A.libMenu()},
-libMenu(){sheet(`${top_('Library')}<div class="opt">${opt('addM','','plus','Add Music')}</div><button class="main swr${dark()?' sel':''}" data-a="theme" role="switch" aria-checked="${dark()}" style="margin-top:0;padding:10px 8px;gap:13px">${I('moon')}<span class="tx">Dark Mode</span><span class="sw"></span></button>`,'lib')},
+libMenu(){sheet(`${top_('Library')}<div class="opt">${opt('addM','','plus','Add Music')}${opt('backup','','backup','Backup')}</div><button class="main swr${dark()?' sel':''}" data-a="theme" role="switch" aria-checked="${dark()}" style="margin-top:0;padding:10px 8px;gap:13px">${I('moon')}<span class="tx">Dark Mode</span><span class="sw"></span></button>`,'lib')},
 addM(){$('pick').click();back()},fold(_,b){plOpen=!plOpen;b.setAttribute('aria-expanded',plOpen);$('plF').hidden=!plOpen},
 clearQ(){q='';$('q').value='';$('qx').hidden=true;lists=[];$('res').innerHTML=results();$('q').focus()},
 back:()=>back(),
@@ -741,7 +787,7 @@ addPl(v){const[pid,id]=v.split(':'),p=playlists.find(p=>p.id===pid),had=p.ids.in
 unlist(id){const p=playlists.find(p=>p.id===here().id);p.ids=p.ids.filter(i=>i!==+id);savePl();back(1,render)},
 del(id){id=+id;back(1,async()=>{const s=byId.get(id);if(!await ask('Delete this song?',s.title+' will be removed from Euphoria. The original file is not touched.','Delete'))return;
 await store(o=>o.delete(id));delete loud[id];save('prismLoud',loud);loved.delete(id);saveLove();playlists.forEach(p=>p.ids=p.ids.filter(i=>i!==id));savePl();recent=recent.filter(i=>i!==id);save('prismRecent',recent);
-if(id===curId){clearPlayer();if($('full').classList.contains('open'))back()}else{queue=queue.filter(i=>i!==id);order=order.filter(i=>i!==id)}
+if(id===curId){clearPlayer();if($('full').classList.contains('open'))back()}else{queue=queue.filter(i=>i!==id);order=order.filter(i=>i!==id);saveQueue()}
 if(urls.has(id)){URL.revokeObjectURL(urls.get(id));urls.delete(id)}await load()})},
 async newPl(){const p=await makePl();if(p)open({t:'playlist',id:p.id})},
 plMenu(id){sheet(`${top_('Playlist')}<div class="opt">${opt('renPl',id,'pen','Rename')}${opt('plPic',id,'image',(plArt.has(id)?'Change':'Add')+' Playlist Cover')}${opt('delPl',id,'trash','Delete Playlist')}</div>`)},
@@ -755,7 +801,7 @@ rep(){rep=rep==='all'?'one':rep==='one'?'off':'all';drawTools();toast({all:'Repe
 queue(){const n=pick(queue.slice(queue.indexOf(curId)+1));sheet(`${top_('Up Next')}${n.length?n.slice(0,100).map(s=>`<div class="row"><button class="main" data-a="jump" data-v="${s.id}">${cover(s)}<span class="tx"><span class="ell">${esc(s.title)}</span><span class="sub ell">${esc(who(s))}</span></span></button></div>`).join(''):`<p class="sub" style="padding:14px 0 26px">${rep==='off'?'This is the last song.':'This is the last song. The list starts again after it.'}</p>`}`,'queue')},
 jump(id){chosen=true;playId(+id)},
 sleep(){sheet(`${top_('Sleep Timer')}<div class="opt">${[0,15,30,60].map(m=>opt('setSleep',m,'moon',m?m+' minutes':'Off',m===sleepM)).join('')}</div>`)},
-setSleep(m){sleepM=+m;clearTimeout(sleepT);if(sleepM)sleepT=setTimeout(()=>{pauseAll();sleepM=0;drawTools()},sleepM*60000);drawTools();back(1,()=>toast(sleepM?`Music stops in ${sleepM} minutes`:'Sleep timer off'))},
+setSleep(m){sleepM=+m;clearTimeout(sleepT);const end=Date.now()+sleepM*60000;if(sleepM)sleepT=setTimeout(()=>{if(Date.now()-end<9e4)pauseAll();sleepM=0;drawTools()},sleepM*60000);drawTools();back(1,()=>toast(sleepM?`Music stops in ${sleepM} minutes`:'Sleep timer off'))},
 sound(go){const pr=Object.keys(PRESETS).find(k=>PRESETS[k].every((v,i)=>v===gains[i]));
 sheet(`${top_('Sound')}${direct?'<p class="sub" style="margin-bottom:14px">AirPlay mode is on, so crossfade rests for now.</p>':''}<h4 style="margin-top:4px">Crossfade</h4>${chips('setXf',[0,3,6,9,12].map(v=>[v,v?v+' s':'Off']),xf)}<button class="main swr${even?' sel':''}" data-a="even" role="switch" aria-checked="${even}"><span class="tx"><span>Volume Normalization</span><span class="sub" id="evenT">${evenText()}</span></span><span class="sw"></span></button><h4 id="eqH">Equalizer</h4>${chips('preset',Object.keys(PRESETS).map(k=>[k,k]),pr)}${BANDS.map((b,i)=>`<div class="lab"><span>${b.n}</span><span class="sub" id="g${i}">${gains[i]>0?'+':''}${gains[i]} dB</span></div><input type="range" class="band" data-i="${i}" min="-12" max="12" value="${gains[i]}" style="--p:${(gains[i]+12)/.24}%" aria-label="${b.n}">`).join('')}<h4>Effects</h4>${chips('fx',Object.keys(FX).map(k=>[k,k]),curFx)}`,'sound');if(go==='eq')$('sheet').querySelector('.sb').scrollTop=$('eqH').offsetTop-$('sheet').querySelector('.sb').offsetTop-8},
 even(_,b){even=!even;save('prismEven',even);b.classList.toggle('sel',even);b.setAttribute('aria-checked',even);setLevel(audio,curId,.15);if(pre)setLevel(els[1-els.indexOf(audio)],pre);drawEven();measureAll()},
@@ -763,9 +809,9 @@ setXf(v){xf=+v;save('prismXf',xf);drawTiles();A.sound()},preset(v){setGains([...
 document.addEventListener('input',e=>{if(!e.target.classList.contains('band'))return;const i=+e.target.dataset.i,v=+e.target.value,g=[...gains];g[i]=v;setGains(g);e.target.style.setProperty('--p',(v+12)/.24+'%');$('g'+i).textContent=(v>0?'+':'')+v+' dB'});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.v,b)});
 // One tap is enough: a button answers the moment the finger lifts, without waiting for the iPhone to decide it was a tap
-{let b=null,x=0,y=0,t=0,moved=false,scrolled=0,last={t:0};const near=(e,p)=>Math.hypot(e.clientX-p.x,e.clientY-p.y)<30,own=new Set(['airPick','addM','art','albumArt','plPic']); // these open an iPhone window, so they keep the normal tap
+{let b=null,x=0,y=0,t=0,moved=false,scrolled=0,last={t:0};const near=(e,p)=>Math.hypot(e.clientX-p.x,e.clientY-p.y)<30,own=new Set(['airPick','addM','art','albumArt','plPic','bkSave','bkOpen']); // these open an iPhone window, so they keep the normal tap
 addEventListener('scroll',()=>{scrolled=Date.now()},{capture:true,passive:true});
-document.addEventListener('touchstart',e=>{const p=e.touches[0];x=p.clientX;y=p.clientY;t=Date.now();moved=e.touches.length>1||t-scrolled<60;b=e.target.closest?.('button');if(b&&own.has(b.dataset.a))b=null},{capture:true,passive:true});
+document.addEventListener('touchstart',e=>{const p=e.touches[0];x=p.clientX;y=p.clientY;t=Date.now();moved=e.touches.length>1||t-scrolled<60;b=e.target.closest?.('button');if(b&&(own.has(b.dataset.a)||$('tabs').contains(b)))b=null},{capture:true,passive:true});
 document.addEventListener('touchmove',e=>{const p=e.touches[0];if(Math.hypot(p.clientX-x,p.clientY-y)>12)moved=true},{capture:true,passive:true});
 document.addEventListener('touchcancel',()=>{b=null},{capture:true,passive:true});
 document.addEventListener('touchend',e=>{const k=b;b=null;if(!k||moved||scrolled>t||Date.now()-t>900||!k.isConnected)return;if(e.cancelable)e.preventDefault();const now=Date.now(),p={clientX:x,clientY:y};
@@ -785,10 +831,109 @@ if(e.cancelable)e.preventDefault();const d=Math.max(0,b-7),T=Date.now();fast=.4*
 const end=ok=>{if(mode!=='drag')return;mode='no';w.classList.remove('drag');v.classList.remove('drag');if(ok&&(dy>110||dy>24&&fast>.35&&Date.now()-at0<90))back();else rest()};
 w.addEventListener('touchend',()=>end(true));w.addEventListener('touchcancel',()=>end(false))}
 
+/* ---------- The glass bubble on the side bar ---------- */
+// Press the side bar and the bubble lifts up like a lens. It follows the finger, and the tab under it opens when the finger lets go.
+// While it moves, the bar is drawn on the canvas #lens, because iPhone cannot bend a page like glass by itself
+{const T=$('tabs'),C=$('lens'),g=C.getContext('2d'),PAD=26,R=Math.min(3,Math.max(1,devicePixelRatio||1)),calm=matchMedia('(prefers-reduced-motion:reduce)');
+const TABS=['home','library','','stats','search'],icons=['home','lib','now','stats','search'].map(n=>{const i=new Image();i.src='data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="66" height="66" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><style>.f{fill:#fff;stroke:none}</style>${P[n]}</svg>`);return i});
+let key='',W=0,H=0,bw=46,bh=46,mid=[],base=null,glass=null,gw=0,gh=0,out=null; // base = a picture of the bar, glass = how white each point of it is, for the lens
+const cap=(c,x,y,w,h)=>{const r=Math.min(w,h)/2;c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()};
+function layer(){const c=document.createElement('canvas');c.width=gw;c.height=gh;const x=c.getContext('2d',{willReadFrequently:true});x.scale(R,R);x.translate(PAD,PAD);
+const L=(W*.342+H*.94)/2,f=x.createLinearGradient(W/2-.342*L,H/2-.94*L,W/2+.342*L,H/2+.94*L);f.addColorStop(0,'rgba(255,255,255,.17)');f.addColorStop(.6,'rgba(255,255,255,.07)');f.addColorStop(1,'rgba(255,255,255,.07)');
+cap(x,0,0,W,H);x.fillStyle=f;x.fill();cap(x,.5,.5,W-1,H-1);x.lineWidth=1;x.strokeStyle='rgba(255,255,255,.13)';x.stroke();
+x.save();cap(x,0,0,W,H);x.clip();cap(x,0,1,W,H);x.rect(-9,-9,W+18,H+18);x.fillStyle='rgba(255,255,255,.3)';x.fill('evenodd');x.restore();
+icons.forEach((i,k)=>x.drawImage(i,W/2-11,mid[k]-11,22,22));return c}
+function prep(){const b=[...T.children];if(b.length!==5||!icons.every(i=>i.complete&&i.naturalWidth))return false;
+const k=[T.offsetWidth,T.offsetHeight,b[0].offsetHeight,...b.map(e=>e.offsetTop)].join();if(k===key)return true;if(!T.offsetWidth)return false;key=k;
+W=T.offsetWidth;H=T.offsetHeight;bw=b[0].offsetWidth;bh=b[0].offsetHeight;mid=b.map(e=>e.offsetTop+e.offsetHeight/2);gw=Math.round((W+2*PAD)*R);gh=Math.round((H+2*PAD)*R);C.width=gw;C.height=gh;C.style.width=W+2*PAD+'px';C.style.height=H+2*PAD+'px';
+const l=layer();base=document.createElement('canvas');base.width=gw;base.height=gh;base.getContext('2d').drawImage(l,0,0);const d=l.getContext('2d').getImageData(0,0,gw,gh).data;glass=new Uint8Array(gw*gh);for(let i=0;i<glass.length;i++)glass[i]=d[i*4+3];return true}
+const see=(x,y)=>{x=x*R-.5;y=y*R-.5;const i=Math.floor(x),j=Math.floor(y);if(i<0||j<0||i>=gw-1||j>=gh-1)return 0;const u=x-i,v=y-j,o=j*gw+i;return(glass[o]*(1-u)+glass[o+1]*u)*(1-v)+(glass[o+gw]*(1-u)+glass[o+gw+1]*u)*v};
+// y = the middle of the bubble, l = how far it is lifted (0 to 1), s = how much speed pulls it longer
+function draw(y,l,s){const w=bw+(W+9-bw)*l-5*s*l,h=bh+17*l+24*s*l,cx=W/2+PAD,cy=y+PAD,a=w/2,b=h/2,r=Math.min(a,b),up=Math.max(0,Math.min(1,l));
+g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation='source-over';g.clearRect(0,0,gw,gh);g.drawImage(base,0,0);g.setTransform(R,0,0,R,0,0);
+if(up>.02){g.save();g.shadowColor=`rgba(0,0,0,${.34*up})`;g.shadowBlur=14*R;g.shadowOffsetY=5*R;cap(g,cx-a+.5,cy-b+.5,w-1,h-1);g.fillStyle='#000';g.fill();g.restore()}
+g.globalCompositeOperation='destination-out';cap(g,cx-a,cy-b,w,h);g.fillStyle='#000';g.fill();g.globalCompositeOperation='source-over';
+// the lens: bigger in the middle, bent at the edge, and each colour bends a little differently there
+const x0=Math.floor((cx-a)*R)-1,y0=Math.floor((cy-b)*R)-1,nw=Math.ceil(w*R)+3,nh=Math.ceil(h*R)+3;if(!out||out.width<nw||out.height<nh){out=document.createElement('canvas');out.width=nw+12;out.height=nh+90}
+const o=out.getContext('2d'),im=o.createImageData(nw,nh),q=im.data,mag=1-.2*up,E=Math.min(15,r*.62),K=15*up;
+for(let j=0,n=0;j<nh;j++)for(let i=0;i<nw;i++,n+=4){const px=(x0+i+.5)/R-cx,py=(y0+j+.5)/R-cy,ax=Math.abs(px)-(a-r),ay=Math.abs(py)-(b-r);let d,nx=0,ny=0;
+if(ax>0&&ay>0){const L=Math.hypot(ax,ay)||1;d=L-r;nx=ax/L*Math.sign(px);ny=ay/L*Math.sign(py)}else if(ax>ay){d=ax-r;nx=Math.sign(px)}else{d=ay-r;ny=Math.sign(py)}
+const c=Math.min(1,.5-d*R);if(c<=0)continue;const u=1+d/E,sx=cx+px*mag,sy=cy+py*mag;let A,B,D;
+if(u<=0||!K)A=B=D=see(sx,sy);else{const m=K*u*u*u;A=see(sx+nx*m*.7,sy+ny*m*.7);B=see(sx+nx*m,sy+ny*m);D=see(sx+nx*m*1.3,sy+ny*m*1.3)}
+const M=Math.max(A,B,D);if(M<=0)continue;q[n]=255*A/M;q[n+1]=255*B/M;q[n+2]=255*D/M;q[n+3]=M*c}
+o.clearRect(0,0,out.width,out.height);o.putImageData(im,0,0);g.setTransform(1,0,0,1,0,0);g.drawImage(out,0,0,nw,nh,x0,y0,nw,nh);g.setTransform(R,0,0,R,0,0);
+// the shine of the glass
+cap(g,cx-a,cy-b,w,h);g.fillStyle=`rgba(255,255,255,${.26*(1-up)+.05*up})`;g.fill();if(up<.02)return;g.save();g.clip();
+let f=g.createLinearGradient(0,cy-b,0,cy+b);for(const[p,v]of[[0,.2],[.2,.03],[.78,0],[1,.16]])f.addColorStop(p,`rgba(255,255,255,${v*up})`);g.fillStyle=f;g.fillRect(cx-a,cy-b,w,h);
+f=g.createLinearGradient(cx-a,cy-b,cx+a,cy+b);for(const[p,v]of[[0,.95],[.3,.35],[.55,.2],[.8,.4],[1,.8]])f.addColorStop(p,`rgba(255,255,255,${v*up})`);
+cap(g,cx-a+.5,cy-b+.5,w-1,h-1);g.lineWidth=1.1;g.strokeStyle=f;g.stroke();cap(g,cx-a+2.5,cy-b+2.5,w-5,h-5);g.lineWidth=4;g.strokeStyle=`rgba(255,255,255,${.05*up})`;g.stroke();g.restore()}
+
+let run=false,down=false,pid=0,pos=0,v=0,goal=0,lift=0,lv=0,pull=0,last=0,handled=-1e9;
+const now=()=>Math.max(0,TABS.indexOf(tab)),near=y=>mid.reduce((b,m,i)=>Math.abs(m-y)<Math.abs(mid[b]-y)?i:b,0);
+const at=e=>{const r=T.getBoundingClientRect(),y=(e.clientY-r.top)/r.height*H,a=mid[0],b=mid[4];return y<a?a-Math.min(7,(a-y)*.12):y>b?b+Math.min(7,(y-b)*.12):y};
+function step(t){let dt=Math.min(.05,Math.max(0,(t-last)/1000));last=t;const flying=!down&&(Math.abs(goal-pos)>5||Math.abs(v)>90),want=down||flying?1:0,k=down?1100:430,c=down?56:31;
+for(;dt>0;dt-=.004){const h=Math.min(.004,dt);v+=((goal-pos)*k-v*c)*h;pos+=v*h;lv+=((want-lift)*(want?520:300)-lv*(want?34:30))*h;lift+=lv*h}
+pull+=(Math.min(1,Math.abs(v)/1300)-pull)*.35;T.classList.toggle('up',want>0);C.classList.toggle('up',want>0);
+if(!want&&Math.abs(lift)<.012&&Math.abs(lv)<.15&&Math.abs(goal-pos)<.25&&Math.abs(v)<6){run=false;T.classList.remove('lift');C.classList.remove('lift');return}
+draw(pos,lift,pull);requestAnimationFrame(step)}
+function start(){if(run)return;run=true;pos=mid[now()];v=lift=lv=pull=0;last=performance.now();draw(pos,0,0);T.classList.add('lift');C.classList.add('lift');requestAnimationFrame(step)}
+T.addEventListener('touchstart',e=>{if(!calm.matches&&prep()&&e.cancelable)e.preventDefault()},{passive:false}); // the bubble answers the finger, not the normal tap
+T.addEventListener('pointerdown',e=>{if(down||e.button||calm.matches||!prep())return;down=true;pid=e.pointerId;try{T.setPointerCapture(pid)}catch{}start();goal=at(e)});
+T.addEventListener('pointermove',e=>{if(down&&e.pointerId===pid)goal=at(e)});
+T.addEventListener('pointerup',e=>{if(!down||e.pointerId!==pid)return;down=false;handled=performance.now();const i=near(at(e));goal=mid[i];T.children[i].click();if(!TABS[i]&&!$('full').classList.contains('open'))goal=mid[now()]});
+T.addEventListener('pointercancel',e=>{if(down&&e.pointerId===pid){down=false;goal=mid[now()]}});
+T.addEventListener('click',e=>{if(e.isTrusted&&e.detail&&performance.now()-handled<500){e.stopPropagation();e.preventDefault()}},true);
+setTimeout(prep,600)}
+
+/* ---------- Backup: take everything to another Euphoria ---------- */
+// A backup file = the mark, the length of the list, the list (JSON), then all songs and covers one after the other.
+// A big library becomes several files, because iPhone has to hold a whole file in memory while it saves it
+{const MARK='EUPHORIA1\n',PART=1e8,HEAD=14;let plan=null;
+const size=s=>Object.values(s).reduce((n,v)=>n+(v instanceof Blob?v.size:0),0),mb=n=>n<1e6?'under 1 MB':Math.round(n/1e6)+' MB',read=(store,d)=>new Promise((ok,no)=>{const o=d.transaction(store).objectStore(store),k=o.getAllKeys(),v=o.getAll();v.onsuccess=()=>ok(k.result.map((id,i)=>[id,v.result[i]]));v.onerror=()=>no(v.error)});
+async function make(){const key=songs.map(s=>s.id).join();if(plan?.key===key)return;const parts=[[]];let n=0;
+for(const s of songs){const z=size(s);if(n&&n+z>PART){parts.push([]);n=0}parts.at(-1).push(s);n+=z}
+let covers=[];try{const d=await plDb;if(d)covers=await read('lists',d)}catch{}
+plan={key,parts,covers,set:Date.now().toString(36),done:new Set()}}
+function file(i){const blobs=[];let at=0;const put=b=>{const r={$b:[at,b.size,b.type]};blobs.push(b);at+=b.size;return r},of=plan.parts.length;
+const list=plan.parts[i].map(s=>Object.fromEntries(Object.entries(s).map(([k,v])=>[k,v instanceof Blob?put(v):v]))),covers=i?[]:plan.covers.filter(([,b])=>b instanceof Blob).map(([id,b])=>[id,put(b)]);
+if(curId){saveLast();saveQueue()}saveStats();const keys={};for(const k of Object.keys(localStorage))if(/^(prism|euphoria)/.test(k)&&k!=='prismTry')keys[k]=localStorage.getItem(k);
+const json=new TextEncoder().encode(JSON.stringify({set:plan.set,part:i,of,total:songs.length,size:at,songs:list,covers,keys})),len=new Uint8Array(4);new DataView(len.buffer).setUint32(0,json.length,true);
+return new File([MARK,len,json,...blobs],`Euphoria backup${of>1?` ${i+1} of ${of}`:''}.euphoria`,{type:'application/octet-stream'})}
+function show(){const n=plan.parts.length,many=n>1;
+sheet(`${top_('Backup')}${songs.length?`<p class="sub" style="font-size:16px;margin:2px 4px 16px">Saves your ${count(songs.length)}, playlists, covers, favourites and stats${many?` in ${n} files. Save every part.`:' in one file.'} In the window that opens, choose Save to Files.</p>${plan.parts.map((p,i)=>`<button class="wide${plan.done.has(i)?' off':''}" data-a="bkSave" data-v="${i}">${plan.done.has(i)?(many?`Part ${i+1} Saved`:'Backup Saved'):(many?`Save Part ${i+1} of ${n}`:'Save Backup')+` (${mb(p.reduce((a,s)=>a+size(s),0))})`}</button>`).join('')}`:'<p class="sub" style="font-size:16px;margin:2px 4px 16px">Open the backup file from your other Euphoria. Your songs, playlists, covers, favourites and stats will come with it.</p>'}<button class="wide${songs.length?' off':''}" data-a="bkOpen">Open a Backup</button>`,'bk')}
+
+// Opening: every file is checked first, and nothing changes until all parts are there
+async function look(f){const h=new Uint8Array(await f.slice(0,HEAD).arrayBuffer());if(h.length<HEAD||new TextDecoder().decode(h.slice(0,10))!==MARK)throw Error('This is not a Euphoria backup');
+const len=new DataView(h.buffer).getUint32(10,true);let m;try{m=JSON.parse(await f.slice(HEAD,HEAD+len).text())}catch{throw Error('This backup file is damaged')}if(f.size!==HEAD+len+m.size)throw Error('This backup file is not complete');return{...m,f,base:HEAD+len}}
+const real=async(p,o)=>{const r={};for(const[k,v]of Object.entries(o))r[k]=v?.$b?new Blob([await p.f.slice(p.base+v.$b[0],p.base+v.$b[0]+v.$b[1]).arrayBuffer()],{type:v.$b[2]}):v;return r};
+async function openBk(files){let ps;try{ps=[];for(const f of files)ps.push(await look(f))}catch(e){return toast(e.message||'Could not read this file',4500)}
+const a=ps[0];if(ps.some(p=>p.set!==a.set))return toast('These files are from different backups',4500);const parts=[...new Map(ps.map(p=>[p.part,p])).values()].sort((x,y)=>x.part-y.part);
+if(parts.length!==a.of)return toast(`This backup has ${a.of} files. Choose all of them together`,5500);
+const all=parts.flatMap(p=>p.songs.map(s=>({p,s}))),byOld=new Map(all.map(x=>[x.s.id,x.s])),keys=parts[0].keys,was=(k,d)=>{try{return JSON.parse(keys[k])??d}catch{return d}},same=(x,s)=>x&&x.name===s.name&&x.blob.$b[1]===s.blob.size;
+const lists=was('prismLists',[]),fresh=songs.every(s=>same(byOld.get(s.id),s)); // fresh = nothing here that the backup does not have, so everything can be put back exactly
+if(!await ask('Open this backup?',`${count(all.length)} and ${lists.length} playlist${lists.length===1?'':'s'}.${fresh?'':' They will be added to the music that is already here.'}`,'Open'))return;
+pauseAll();navigator.storage?.persist?.();const map=new Map();let n=0;
+try{for(const{p,s}of all){toast(`Adding ${++n} of ${all.length}`,120000);const here=fresh?byId.get(s.id):songs.find(x=>same(s,x));if(here){map.set(s.id,here.id);continue}
+const o=await real(p,s);if(fresh){await store(t=>t.put(o));map.set(s.id,s.id)}else{let r;delete o.id;await store(t=>{r=t.add(o)});map.set(s.id,r.result)}}
+const ids=l=>l.map(i=>map.get(i)).filter(i=>i!==undefined),mine=new Set(playlists.map(p=>p.id));for(const[id,b]of parts[0].covers)if(fresh||!mine.has(id)||!plArt.has(id)){const{x}=await real(parts[0],{x:b});await plStore(t=>t.put(x,id));if(!fresh)setPlArt(id,x)}
+const got=new Set((await read('songs',db)).map(x=>x[0]));if([...map.values()].some(i=>!got.has(i)))throw 0;
+if(fresh){frozen=true;for(const k in keys)localStorage.setItem(k,keys[k]);try{sessionStorage.setItem('moved',all.length)}catch{}return location.reload()}
+for(const p of lists){const q=playlists.find(x=>x.id===p.id);if(q)q.ids=[...new Set([...q.ids,...ids(p.ids)])];else playlists.push({...p,ids:ids(p.ids)})}savePl();ids(was('prismLoved',[])).forEach(i=>loved.add(i));saveLove();await load();toast(`${count(all.length)} added`,3500);measureAll()}
+catch(e){await load();toast(e?.name==='QuotaExceededError'?'Your phone is full, so not every song fits. Free some space and open the backup again':'Something went wrong. Open the backup again to finish',7000)}}
+
+Object.assign(A,{async backup(){await make();show()},
+async bkSave(i){i=+i;const f=file(i);try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}}
+catch(e){if(e.name!=='AbortError')toast('Could not save the backup. Try again',4000);return}plan.done.add(i);if(sheetKind==='bk')show()},
+bkOpen(){$('pickBk').click();back()}});
+$('pickBk').onchange=e=>{const f=[...e.target.files];e.target.value='';if(db&&f.length)openBk(f)};
+try{const n=+sessionStorage.getItem('moved');if(n){sessionStorage.removeItem('moved');setTimeout(()=>toast(`Done. ${count(n)} and everything else is here`,5000),1200)}}catch{}}
+
 $('miniNext').innerHTML=$('fNext').innerHTML=I('next');$('miniPrev').innerHTML=$('fPrev').innerHTML=I('prev');$('fMore').innerHTML=I('more');$('fX').innerHTML=I('x');
 drawTools();drawState();drawLove();applyFx(curFx);
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker'in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{});
+// A newer version arrived while the app was opening: show it at once, but only if you have not started doing something
+let used=false;for(const k of['pointerdown','keydown'])addEventListener(k,()=>{used=true},{once:true,capture:true});
+navigator.serviceWorker.addEventListener('message',e=>{if(e.data!=='new version'||used||!audio.paused||layers.length||performance.now()>2e4)return;try{if(Date.now()-(+sessionStorage.getItem('renewed')||0)<6e4)return;sessionStorage.setItem('renewed',Date.now())}catch{return}location.reload()})}
 </script>
 </body>
 </html>
-
