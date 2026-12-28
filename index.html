@@ -256,11 +256,44 @@ h4{font-size:15px;margin:20px 4px 10px}
 <div id="toast" role="status"></div>
 <audio id="audio" playsinline x-webkit-wirelessvideoplaybackdisabled></audio>
 <audio id="audio2" playsinline x-webkit-wirelessvideoplaybackdisabled></audio>
-<audio id="audio3" playsinline x-webkit-wirelessvideoplaybackdisabled></audio>
+<audio id="audio3" playsinline></audio>
 
 <script>
 /* ---------- Small helpers ---------- */
-const $=id=>document.getElementById(id),els=[$('audio'),$('audio2')],air=$('audio3'),all=[...els,air]; // els go through the equalizer, air is plain playback for AirPlay
+/* ---------- AirPlay player ---------- */
+// An Apple TV cannot open a song that only exists in this phone, and a song file played through the equalizer goes silent on the TV.
+// So in AirPlay mode this player unpacks the song into memory and plays it from there. It works like an <audio> element for the rest of the app
+class MemPlayer extends EventTarget{
+loop=false;paused=true;duration=NaN;defaultPlaybackRate=1;#rate=1;#pos=0;#t0=0;#node=null;#buf=null;#src='';#key=null;#ahead=null;#given=null;#wait=null;#line=Promise.resolve();#tick=0;
+#say(...list){for(const t of list)queueMicrotask(()=>{const e=new Event(t);this['on'+t]?.(e);this.dispatchEvent(e)})}
+// One song is unpacked at a time, and a song that is no longer wanted is skipped, to save memory
+#unpack(blob){const key={},wanted=()=>this.#key===key||this.#ahead?.key===key,p=this.#line.then(async()=>{if(!wanted())throw new DOMException('','AbortError');
+if(blob.size>(/wav|flac|aif/i.test(blob.type)?9e7:1.8e7))throw new DOMException('long','NotSupportedError');
+try{return await ctx.decodeAudioData(await blob.arrayBuffer())}catch{throw new DOMException('','NotSupportedError')}});
+this.#line=p.catch(()=>{});return{key,p}}
+warm(id,blob){if(this.#ahead?.id!==id)this.#ahead={id,...this.#unpack(blob)}} // gets the next song ready
+want(id,blob){const a=this.#ahead;if(a?.id===id)this.#given=a;else{this.#ahead=null;this.#given=this.#unpack(blob)}this.#key=this.#given.key;this.#ahead=null} // call this before src
+get src(){return this.#src}
+set src(u){const g=this.#given;this.#drop();this.#src=u;if(!g)return;this.#key=g.key;this.#rate=this.defaultPlaybackRate;
+this.#wait=g.p.then(b=>{if(this.#key!==g.key)throw new DOMException('','AbortError');this.#buf=b;this.duration=b.duration;this.#pos=Math.min(this.#pos,b.duration);this.#say('loadedmetadata')});this.#wait.catch(()=>{})}
+removeAttribute(n){if(n==='src')this.#drop()}
+load(){}
+#drop(){this.#stop();this.#key=this.#given=this.#buf=this.#wait=null;this.#src='';this.#pos=0;this.duration=NaN;this.paused=true}
+#stop(){const n=this.#node;this.#node=null;clearInterval(this.#tick);if(n){n.onended=null;n.stop();n.disconnect()}}
+#start(){if(this.#node||!this.#buf)return;if(this.#pos>=this.duration-.02)this.#pos=0;const n=this.#node=ctx.createBufferSource();n.buffer=this.#buf;n.playbackRate.value=this.#rate;n.connect(memIn);n.onended=()=>this.#end();this.#t0=ctx.currentTime;n.start(0,this.#pos);
+this.#tick=setInterval(()=>this.#say('timeupdate'),250);this.#say('playing')}
+#end(){this.#stop();if(this.loop){this.#pos=0;this.#start();this.#say('seeking','seeked');return}this.#pos=this.duration;this.paused=true;this.#say('timeupdate','pause','ended');
+setTimeout(()=>{if(this.paused)mem.pause()},1500)} // after the last song the stream stops too
+async play(){if(!this.#src)throw new DOMException('','NotSupportedError');const key=this.#key;if(this.paused){this.paused=false;this.#say('play')}ctx.resume();mem.play().catch(()=>{});
+try{await this.#wait}catch(e){if(this.#key===key&&!this.paused){this.paused=true;this.#say('pause')}throw e}if(this.#key===key&&!this.paused)this.#start()}
+pause(){if(this.paused)return;this.#pos=this.currentTime;this.#stop();this.paused=true;mem.pause();this.#say('pause')}
+get currentTime(){const p=this.#pos+(this.#node?(ctx.currentTime-this.#t0)*this.#rate:0);return this.duration?Math.min(p,this.duration):p}
+set currentTime(t){const run=!!this.#node;this.#stop();this.#pos=Math.max(0,this.duration?Math.min(t,this.duration-.05):t);if(run)this.#start();this.#say('seeking','seeked','timeupdate')}
+get playbackRate(){return this.#rate}
+set playbackRate(r){this.#pos=this.currentTime;if(this.#node){this.#t0=ctx.currentTime;this.#node.playbackRate.value=r}this.#rate=r;this.#say('ratechange')}
+}
+
+const $=id=>document.getElementById(id),els=[$('audio'),$('audio2')],mem=$('audio3'),air=new MemPlayer(),all=[...els,air]; // els play the files, air plays from memory for AirPlay and is heard through mem
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const LS=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
@@ -511,13 +544,14 @@ const BANDS=[{n:'Bass',f:80,t:'lowshelf'},{n:'Mids',f:1000,t:'peaking'},{n:'Treb
 const PRESETS={Flat:[0,0,0],'Bass Boost':[8,0,-1],Vocal:[-2,5,2],Bright:[-1,1,7],Night:[4,-2,-4]};
 const FX={Normal:{r:1},Slowed:{r:.85},'Slowed + Reverb':{r:.85,wet:.45},'Sped Up':{r:1.25},Nightcore:{r:1.3,bright:1},'8D Audio':{r:1,spin:1,wet:.15},'Lo-fi':{r:.95,lofi:1,wet:.1},'Concert Hall':{r:1,wet:.6},Underwater:{r:.9,water:1,wet:.3}};
 if(!FX[curFx])curFx='Normal';
+let out,memIn,live=null; // out = everything you hear, memIn = where the AirPlay player joins, live = the stream for the TV
 function setupAudio(){if(ctx)return;try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{} // helps iPhone keep playing when locked
 ctx=new(window.AudioContext||window.webkitAudioContext)();
-const src=ctx.createGain();faders=els.map(a=>{const g=ctx.createGain();g.gain.value=a===audio?1:0;const n=ctx.createGain();norms.push(n);ctx.createMediaElementSource(a).connect(n);n.connect(g);g.connect(src);return g});setLevel(audio,curId);
+const src=ctx.createGain();out=ctx.createGain();out.connect(ctx.destination);memIn=ctx.createGain();memIn.connect(src);faders=els.map(a=>{const g=ctx.createGain();g.gain.value=a===audio?1:0;const n=ctx.createGain();norms.push(n);ctx.createMediaElementSource(a).connect(n);n.connect(g);g.connect(src);return g});setLevel(audio,curId);
 els.forEach(a=>{if(a!==audio)a.load()}); // unlocks the second player on iPhone while we are inside a tap
 let node=src;filters=BANDS.map((b,i)=>{const f=ctx.createBiquadFilter();f.type=b.t;f.frequency.value=b.f;f.gain.value=gains[i];node.connect(f);node=f;return f});
 const tone=ctx.createBiquadFilter(),pan=ctx.createStereoPanner?ctx.createStereoPanner():ctx.createGain(),dry=ctx.createGain(),wet=ctx.createGain(),conv=ctx.createConvolver();conv.buffer=impulse(3);
-node.connect(tone);tone.connect(pan);pan.connect(dry);pan.connect(conv);conv.connect(wet);dry.connect(ctx.destination);wet.connect(ctx.destination);
+node.connect(tone);tone.connect(pan);pan.connect(dry);pan.connect(conv);conv.connect(wet);dry.connect(out);wet.connect(out);
 fxNodes={tone,pan,dry,wet};applyFx(curFx)}
 function impulse(sec){const len=ctx.sampleRate*sec,b=ctx.createBuffer(2,len,ctx.sampleRate);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.5)}return b}
 function applyFx(name){curFx=name;save('prismFx',name);const f=FX[name];
@@ -532,7 +566,7 @@ function setGains(g){gains=g;drawTiles();g.forEach((v,i)=>{if(filters[i])filters
 let even=LS('prismEven',true),loud=LS('prismLoud',{}),measuring=false; // loud = for each song: how loud it is, and its highest peak
 const dB=x=>10**(x/20);
 function level(id){if(!even)return 1;const m=loud[id];if(!m||m[0]==null)return dB(-5);const g=Math.max(-12,Math.min(9,-14-m[0]));return dB(g>0?Math.min(g,Math.max(0,-1-m[1])):g)}
-function setLevel(a,id,soft){const n=norms[els.indexOf(a)];if(!n)return;const g=n.gain,t=ctx.currentTime;if(soft){g.setTargetAtTime(level(id),t,soft)}else{g.cancelScheduledValues(0);g.setValueAtTime(level(id),t)}}
+function setLevel(a,id,soft){const n=a===air?memIn:norms[els.indexOf(a)];if(!n)return;const g=n.gain,t=ctx.currentTime;if(soft){g.setTargetAtTime(level(id),t,soft)}else{g.cancelScheduledValues(0);g.setValueAtTime(level(id),t)}}
 // Measures a song the way streaming services do (ITU BS.1770): loudness that ears notice, skipping the quiet parts
 async function measure(blob){if(blob.size>(/wav|flac|aif/i.test(blob.type)?9e7:1.8e7))return[null,0]; // very long mixes would use too much memory
 const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;let oc;try{oc=new OC(1,1,22050)}catch{oc=new OC(1,1,44100)}
@@ -561,18 +595,19 @@ function endFade(keep){clearTimeout(fadeT);fadeT=0;if(keep!==true)pre=0;els.forE
 const peek=()=>{const i=queue.indexOf(curId);return i<0||i===queue.length-1&&shuf&&i>0?0:queue[(i+1)%queue.length]}; // after the last shuffled song the list is mixed again, so that one is not known yet
 function prepare(){const id=peek(),s=byId.get(id);if(!s||pre===id||!ctx)return;const a=els[1-els.indexOf(audio)];if(a.src)URL.revokeObjectURL(a.src);a.preload='auto';a.src=URL.createObjectURL(s.blob);a.load();a.playbackRate=FX[curFx].r;setLevel(a,id);pre=id}
 const curve=up=>Float32Array.from({length:33},(_,k)=>{const x=k/32*Math.PI/2;return up?Math.sin(x):Math.cos(x)});
-const resume=()=>{if(!direct){setupAudio();ctx.resume()}audio.play().catch(e=>{if(e.name==='NotSupportedError')toast('This phone cannot play that file',3500)})};
+const cannot=e=>toast(e.message==='long'?'This one is too long for AirPlay':'This phone cannot play that file',3500);
+const resume=()=>{setupAudio();ctx.resume();audio.play().catch(e=>{if(e.name==='NotSupportedError')cannot(e)})};
 function pauseAll(){if(fadeT)endFade();audio.pause()}
 function clearPlayer(){pauseAll();endFade();hold=null;release(audio);curId=null;save('prismLast',null);queue=[];order=[];drawNow();lockPos()}
 function setQueue(ids,first){order=[...ids];queue=shuf?[first,...mix(ids.filter(i=>i!==first))]:[...ids]}
 function source(){const h=here();return h.t==='playlist'?playlists.find(p=>p.id===h.id)?.name:h.t==='artist'||h.t==='album'?h.id:{added:'Recently Added',songs:'Songs',fav:'Favourites'}[h.t]||(tab==='search'?'Search':tab==='stats'?'Most Played':'Your Library')}
 function playList(ids,first,tap){dir=1;if(!ids.length)return;from=source();const h=here();group_=['album','playlist','artist'].includes(h.t)?[h.t,h.id]:null;chosen=first!=null&&(tap||true);first??=shuf?ids[Math.floor(Math.random()*ids.length)]:ids[0];setQueue(ids,first);playId(first)}
-function playId(id,fade=0){const s=byId.get(id);if(!s)return;if(direct)fade=0;else{setupAudio();ctx.resume()}const old=audio,use=!direct&&pre===id;endFade(use);pre=0;
+function playId(id,fade=0){const s=byId.get(id);if(!s)return;setupAudio();ctx.resume();if(direct)fade=0;const old=audio,use=!direct&&pre===id;endFade(use);pre=0;
 if(use&&!fade){audio=els[1-els.indexOf(old)];endFade()}
 else if(fade){audio=els[1-els.indexOf(old)];const t=ctx.currentTime;els.forEach((a,k)=>{const g=faders[k].gain;g.cancelScheduledValues(0);g.setValueCurveAtTime(curve(a===audio),t,fade)});fadeT=setTimeout(endFade,fade*1000+150)}
 else if(audio.src)URL.revokeObjectURL(audio.src);
-hold=null;curId=id;const me=audio;if(!use)me.src=URL.createObjectURL(s.blob);me.playbackRate=FX[curFx].r;setLevel(me,id);
-me.play().catch(err=>{if(audio!==me||curId!==id)return;if((fade||use)&&err.name==='NotAllowedError'){audio=old;playId(id)}else if(err.name==='NotSupportedError'){drawState();toast('This phone cannot play that file',3500)}});
+hold=null;curId=id;const me=audio;if(direct)air.want(id,s.blob);if(!use)me.src=URL.createObjectURL(s.blob);me.playbackRate=FX[curFx].r;setLevel(me,id);
+me.play().catch(err=>{if(audio!==me||curId!==id)return;if((fade||use)&&err.name==='NotAllowedError'){audio=old;playId(id)}else if(err.name==='NotSupportedError'){drawState();cannot(err)}});
 recent=[id,...recent.filter(i=>i!==id)].slice(0,30);save('prismRecent',recent);heard=0;counted=false;{const c=chosen;chosen=false;const[t,i]=group_&&!c?group_:['song',id];note(t,i,c)}saveQueue();saveLast();drawNow();tellPhone(s)}
 function tellPhone(s){if('mediaSession'in navigator){const m=navigator.mediaSession;m.metadata=new MediaMetadata({title:s.title,artist:who(s),album:s.album,artwork:s.art?[{src:artUrl(s),sizes:'640x640',type:'image/jpeg'}]:[]});
 m.setActionHandler('play',resume);m.setActionHandler('pause',pauseAll);m.setActionHandler('nexttrack',()=>go(1));m.setActionHandler('previoustrack',()=>go(-1));try{m.setActionHandler('seekto',e=>{if(e.seekTime==null||!curId)return;if(fadeT)endFade();seekTo(Math.min(e.seekTime,audio.duration||e.seekTime));drawTime();lockPos()})}catch{}}}
@@ -590,14 +625,16 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)saveLast()}
 // Tells the lock screen how long the song is and where it is, so its slider is right and can be dragged
 function lockPos(){if(!('mediaSession'in navigator))return;const m=navigator.mediaSession,D=audio.duration;m.playbackState=!curId?'none':audio.paused?'paused':'playing';
 try{if(curId&&isFinite(D)&&D>0)m.setPositionState({duration:D,playbackRate:audio.playbackRate||1,position:Math.min(at(),D)});else m.setPositionState()}catch{}}
-// AirPlay mode: the song moves to a plain player whose sound the iPhone sends to an Apple TV. Equalizer, reverb, crossfade and volume normalization rest meanwhile.
-// The players say wirelessvideoplaybackdisabled, so the phone never gives the TV the address of a song: it only works inside the phone
+// AirPlay mode: the song moves to the player in memory, and everything you hear goes into a live stream that the iPhone can send to an Apple TV. Crossfade rests meanwhile
 let direct=false;
-function setDirect(on){if(on===direct)return;const s=byId.get(curId),t=at(),run=!audio.paused;hold=null;endFade();const old=audio;direct=on;
-if(on){try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}audio=air}else{audio=els[0];setupAudio();ctx.resume()}
-if(!on)endFade();if(s){const me=audio;me.src=URL.createObjectURL(s.blob);me.playbackRate=FX[curFx].r;
-me.addEventListener('loadedmetadata',()=>{if(audio===me&&t>.3)me.currentTime=Math.min(t,me.duration||t)},{once:true});if(run||on)me.play().catch(()=>{});else me.load()}
-if(old.src)release(old);if(on)ctx?.suspend();drawState();drawTools()}
+function setDirect(on){if(on===direct)return;setupAudio();ctx.resume();const s=byId.get(curId),t=at(),run=!audio.paused,old=audio;hold=null;endFade();direct=on;out.disconnect();
+if(on){live??=ctx.createMediaStreamDestination();out.connect(live);mem.srcObject=live.stream;mem.play().catch(()=>{});audio=air}else{out.connect(ctx.destination);audio=els[0];endFade()}
+if(s){const me=audio;if(on)air.want(s.id,s.blob);me.src=URL.createObjectURL(s.blob);me.playbackRate=FX[curFx].r;setLevel(me,s.id);
+if(on)me.currentTime=t;else me.addEventListener('loadedmetadata',()=>{if(audio===me&&t>.3)me.currentTime=Math.min(t,me.duration||t)},{once:true});
+if(run||on)me.play().catch(e=>{if(audio===me&&e.name==='NotSupportedError')cannot(e)});else me.load()}
+if(old.src)release(old);if(!on){mem.pause();mem.srcObject=null}drawState();drawTools()}
+// The iPhone itself can stop and start the stream, for example around a phone call
+mem.addEventListener('pause',()=>{if(direct&&mem.paused&&!air.paused)air.pause()});mem.addEventListener('playing',()=>{if(direct&&!mem.paused&&air.paused&&air.src&&at()<air.duration-1)air.play().catch(()=>{})});
 const canAir='webkitShowPlaybackTargetPicker'in HTMLMediaElement.prototype;
 function go(d,fade=0){dir=d;if(!queue.length)return playList(byTitle().map(s=>s.id));const i=queue.indexOf(curId),n=(i+d+queue.length)%queue.length;
 if(d>0&&i===queue.length-1&&shuf&&queue.length>1){const c=curId;do mix(queue);while(queue[0]===c)}
@@ -607,6 +644,7 @@ all.forEach(a=>{a.onplay=a.onpause=()=>{if(a===audio){drawState();lockPos();save
 a.onloadedmetadata=a.onplaying=a.onseeked=a.onratechange=()=>{if(a===audio)lockPos()};
 a.onended=()=>{if(a!==audio||atEnd())return;go(1)};
 a.ontimeupdate=()=>{if(a!==audio)return;const D=a.duration;drawTime();listen(a);if(!a.paused&&Date.now()-savedAt>3000)saveLast();
+if(direct&&!a.paused&&rep!=='one'&&D-a.currentTime<25&&!atEnd()){const n=byId.get(peek());if(n)air.warm(n.id,n.blob)}
 if(!xf||direct||fadeT||dragging||a.paused||rep==='one'||!isFinite(D)||atEnd())return;
 const left=(D-a.currentTime)/a.playbackRate,len=Math.min(xf,D/a.playbackRate/3);if(left<len+15)prepare();
 if(left<=len&&left>.3)go(1,left)}}); // crossfade: start the next song while this one is ending
@@ -675,9 +713,9 @@ const chips=(a,list,sel)=>`<div class="chips">${list.map(([v,n])=>`<button class
 const love=id=>{loved.has(id)?loved.delete(id):loved.add(id);saveLove();drawLove();if(loved.has(id))flash($('fLove'),'popit');render()};
 async function makePl(first){const name=await ask('New Playlist','','Create','');if(!name)return;const p={id:'p'+Date.now(),name,ids:first?[first]:[]};playlists.push(p);savePl();return p}
 const A={
-airplay(){sheet(`${top_('AirPlay')}<p class="sub" style="font-size:16px;margin:2px 4px 16px">${direct?'AirPlay mode is on. If you hear nothing on the TV, open Control Center, press and hold the music box, tap the AirPlay button and choose your Apple TV there.':'Play your music on an Apple TV or speaker. Your phone and the TV must be on the same Wi-Fi.'}</p><button class="wide" data-a="airPick">${I('tv')}${direct?'Choose Another Device':'Choose Device'}</button>${direct?'<button class="wide off" data-a="airOff">Turn Off AirPlay Mode</button>':''}<p class="sub" style="margin-top:14px">The equalizer, crossfade, volume normalization and reverb effects rest while AirPlay mode is on. They come back when you turn it off.</p>`,'air')},
-airPick(){setDirect(true);try{air.webkitShowPlaybackTargetPicker()}catch{toast('Open Control Center and choose your Apple TV there',4500)}A.airplay()},
-airOff(){setDirect(false);back(1,()=>toast('Equalizer and effects are back on'))},
+airplay(){sheet(`${top_('AirPlay')}<p class="sub" style="font-size:16px;margin:2px 4px 16px">${direct?'AirPlay mode is on. To hear music on your phone again, choose iPhone in the list first, then turn AirPlay mode off.':'Play your music on an Apple TV or speaker. Your phone and the TV must be on the same Wi-Fi.'}</p><button class="wide" data-a="airPick">${I('tv')}${direct?'Choose Another Device':'Choose Device'}</button>${direct?'<button class="wide off" data-a="airOff">Turn Off AirPlay Mode</button>':''}<p class="sub" style="margin-top:14px">Crossfade rests while AirPlay mode is on.</p>`,'air')},
+airPick(){setDirect(true);try{mem.webkitShowPlaybackTargetPicker()}catch{toast('Open Control Center and choose your Apple TV there',4500)}A.airplay()},
+airOff(){setDirect(false);back(1,()=>toast('AirPlay mode is off'))},
 exit:()=>A.tab('home'), // only closes the player, the music is not touched
 theme(){const h=document.documentElement;h.classList.add('fade');setTimeout(()=>h.classList.remove('fade'),450);const t=dark()?'light':'dark';document.documentElement.dataset.theme=t;try{localStorage.setItem('euphoriaLook',t)}catch{}barColor();A.libMenu()},
 libMenu(){sheet(`${top_('Library')}<div class="opt">${opt('addM','','plus','Add Music')}</div><button class="main swr${dark()?' sel':''}" data-a="theme" role="switch" aria-checked="${dark()}" style="margin-top:0;padding:10px 8px;gap:13px">${I('moon')}<span class="tx">Dark Mode</span><span class="sw"></span></button>`,'lib')},
@@ -719,7 +757,7 @@ jump(id){chosen=true;playId(+id)},
 sleep(){sheet(`${top_('Sleep Timer')}<div class="opt">${[0,15,30,60].map(m=>opt('setSleep',m,'moon',m?m+' minutes':'Off',m===sleepM)).join('')}</div>`)},
 setSleep(m){sleepM=+m;clearTimeout(sleepT);if(sleepM)sleepT=setTimeout(()=>{pauseAll();sleepM=0;drawTools()},sleepM*60000);drawTools();back(1,()=>toast(sleepM?`Music stops in ${sleepM} minutes`:'Sleep timer off'))},
 sound(go){const pr=Object.keys(PRESETS).find(k=>PRESETS[k].every((v,i)=>v===gains[i]));
-sheet(`${top_('Sound')}${direct?'<p class="sub" style="margin-bottom:14px">AirPlay mode is on, so only speed changes like Slowed are heard now.</p>':''}<h4 style="margin-top:4px">Crossfade</h4>${chips('setXf',[0,3,6,9,12].map(v=>[v,v?v+' s':'Off']),xf)}<button class="main swr${even?' sel':''}" data-a="even" role="switch" aria-checked="${even}"><span class="tx"><span>Volume Normalization</span><span class="sub" id="evenT">${evenText()}</span></span><span class="sw"></span></button><h4 id="eqH">Equalizer</h4>${chips('preset',Object.keys(PRESETS).map(k=>[k,k]),pr)}${BANDS.map((b,i)=>`<div class="lab"><span>${b.n}</span><span class="sub" id="g${i}">${gains[i]>0?'+':''}${gains[i]} dB</span></div><input type="range" class="band" data-i="${i}" min="-12" max="12" value="${gains[i]}" style="--p:${(gains[i]+12)/.24}%" aria-label="${b.n}">`).join('')}<h4>Effects</h4>${chips('fx',Object.keys(FX).map(k=>[k,k]),curFx)}`,'sound');if(go==='eq')$('sheet').querySelector('.sb').scrollTop=$('eqH').offsetTop-$('sheet').querySelector('.sb').offsetTop-8},
+sheet(`${top_('Sound')}${direct?'<p class="sub" style="margin-bottom:14px">AirPlay mode is on, so crossfade rests for now.</p>':''}<h4 style="margin-top:4px">Crossfade</h4>${chips('setXf',[0,3,6,9,12].map(v=>[v,v?v+' s':'Off']),xf)}<button class="main swr${even?' sel':''}" data-a="even" role="switch" aria-checked="${even}"><span class="tx"><span>Volume Normalization</span><span class="sub" id="evenT">${evenText()}</span></span><span class="sw"></span></button><h4 id="eqH">Equalizer</h4>${chips('preset',Object.keys(PRESETS).map(k=>[k,k]),pr)}${BANDS.map((b,i)=>`<div class="lab"><span>${b.n}</span><span class="sub" id="g${i}">${gains[i]>0?'+':''}${gains[i]} dB</span></div><input type="range" class="band" data-i="${i}" min="-12" max="12" value="${gains[i]}" style="--p:${(gains[i]+12)/.24}%" aria-label="${b.n}">`).join('')}<h4>Effects</h4>${chips('fx',Object.keys(FX).map(k=>[k,k]),curFx)}`,'sound');if(go==='eq')$('sheet').querySelector('.sb').scrollTop=$('eqH').offsetTop-$('sheet').querySelector('.sb').offsetTop-8},
 even(_,b){even=!even;save('prismEven',even);b.classList.toggle('sel',even);b.setAttribute('aria-checked',even);setLevel(audio,curId,.15);if(pre)setLevel(els[1-els.indexOf(audio)],pre);drawEven();measureAll()},
 setXf(v){xf=+v;save('prismXf',xf);drawTiles();A.sound()},preset(v){setGains([...PRESETS[v]]);A.sound()},fx(v){applyFx(v);A.sound()}};
 document.addEventListener('input',e=>{if(!e.target.classList.contains('band'))return;const i=+e.target.dataset.i,v=+e.target.value,g=[...gains];g[i]=v;setGains(g);e.target.style.setProperty('--p',(v+12)/.24+'%');$('g'+i).textContent=(v>0?'+':'')+v+' dB'});
@@ -753,3 +791,4 @@ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch((
 </script>
 </body>
 </html>
+
