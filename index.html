@@ -17,7 +17,7 @@
 <style>
 :root{--acc:#ffd0a8;--ink:#fff;--sub:rgba(255,255,255,.88);--line:rgba(255,255,255,.14);--fill:rgba(255,255,255,.17);--btn:#fff;--faint:rgba(255,255,255,.6);--track:rgba(255,255,255,.28);--safeB:env(safe-area-inset-bottom,0px);--safeT:env(safe-area-inset-top,0px);--top:calc(var(--safeT) + 10px);--bot:max(14px,calc(var(--safeB) - 8px));--side:10px;color-scheme:dark}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;overflow:hidden;overscroll-behavior:none;touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}*{-webkit-touch-callout:none}img{-webkit-user-drag:none}html{background:#1c2433}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}*{-webkit-touch-callout:none;touch-action:pan-x pan-y}img{-webkit-user-drag:none}html{background:#1c2433}
 body{position:fixed;inset:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"HarmonyOS Sans",sans-serif;color:var(--ink);user-select:none;-webkit-user-select:none;font-size:16px;line-height:1.3}
 /* On the Home Screen, iPhone says the screen is one status bar shorter than it is. Asking for 100vh gives the whole screen */
 html.app,html.app body{height:100vh}html.app body{position:relative;inset:auto}
@@ -390,7 +390,7 @@ if(t.pic)Object.assign(o,await shrink(t.pic));return o}
 // The names 'prism...' below are only internal. Changing them would lose the songs already saved.
 const rq=indexedDB.open('prism',1);
 rq.onupgradeneeded=e=>e.target.result.createObjectStore('songs',{keyPath:'id',autoIncrement:true});
-rq.onsuccess=async e=>{db=e.target.result;await Promise.race([plCovers,new Promise(r=>setTimeout(r,1200))]);await load();for(const i in loud)if(!byId.has(+i))delete loud[i];carryOn();await upgradeOld();setTimeout(measureAll,1500)};
+rq.onsuccess=async e=>{db=e.target.result;await Promise.race([plCovers,new Promise(r=>setTimeout(r,1200))]);await load();for(const i in loud)if(!byId.has(+i))delete loud[i];await upgradeOld();setTimeout(measureAll,1500)};
 rq.onerror=()=>{ready=true;render();toast('This browser is not letting Euphoria save music',5000)};
 const store=(fn)=>new Promise((ok,no)=>{const tx=db.transaction('songs','readwrite');fn(tx.objectStore('songs'));tx.oncomplete=ok;tx.onabort=tx.onerror=()=>no(tx.error)});
 const load=()=>new Promise(ok=>{const r=db.transaction('songs').objectStore('songs').getAll();r.onsuccess=()=>{songs=r.result.map(s=>({title:s.name||'Untitled',artist:'',album:'',...s}));byId=new Map(songs.map(s=>[s.id,s]));artistList=null;ready=true;render();setBg();ok()}});
@@ -620,10 +620,10 @@ let wants=false,tookAt=0,broken=false,startN=0,busy=false,watch=0,rest=0,fresh=f
 let good=[],okAt=0,seenAt=0,stage=0,clock=0,spot=0,silent=0,deaf=0,gone=false; // good = the song and second that were last really heard, stage = how far the repair is, silent = this song really is silent for a while, deaf = tries without ever hearing anything: then the ear is not trusted, gone = the engine had stopped by itself
 const opened=new WeakSet(),halted=new WeakMap(),halt=a=>{if(!a.paused){halted.set(a,performance.now());a.pause()}}, // halted = when a song was stopped: an iPhone needs a moment before it can start again, or it plays without sound
 nap=ms=>new Promise(r=>setTimeout(r,ms)),later=(ms,p)=>Promise.race([p,nap(ms)]);
-// Opens and closes the sound within 0.015 of a second: too short to hear as a fade, long enough that nothing clicks. Then the engine runs on for a moment, so no left over sound comes out at the next play
-let jumpT=0,swapping=0;const door=(v,after=0)=>{const g=out.gain,t=ctx.currentTime+after,x=g.value;g.cancelScheduledValues(0);g.setValueAtTime(x,t);g.linearRampToValueAtTime(v,t+.015)};
+// Opens and closes the sound within 0.03 of a second: too short to hear as a fade, long enough that nothing clicks. A phone works out its sound in bites, so this is planned a moment ahead (LEAD), and only after SHUT is it surely silent. Then the engine runs on for a moment, so no left over sound comes out at the next play
+const LEAD=.045,SHUT=130;let jumpT=0,swapping=0;const door=v=>{const g=out.gain,t=ctx.currentTime+LEAD,x=g.value;g.cancelScheduledValues(0);g.setValueAtTime(x,ctx.currentTime);g.setValueAtTime(x,t);g.linearRampToValueAtTime(v,t+.03)};
 // After a start or a jump the door opens the moment the music really arrives
-let openT=0;const openUp=(min=0)=>{clearInterval(openT);const n=startN,w=performance.now();openT=setInterval(()=>{const on=n===startN&&wants;const ms=performance.now()-w;if(on&&!direct&&(ms<min||!hasSound(128)&&ms<500))return;clearInterval(openT);openT=0;if(on)door(1,.008)},5)};
+let openT=0;const openUp=(min=0)=>{clearInterval(openT);const n=startN,w=performance.now();openT=setInterval(()=>{const on=n===startN&&wants;const ms=performance.now()-w;if(on&&!direct&&(ms<min||!hasSound(128)&&ms<500))return;clearInterval(openT);openT=0;if(on)door(1)},5)};
 function wake(){setupAudio();wants=true;tookAt=0;clearTimeout(rest);rest=0;stage=0;okAt=seenAt=performance.now();clock=ctx.currentTime;spot=-1;gone=false;
 clearInterval(watch);watch=setInterval(checkSong,300);if(ctx.state!=='running')fresh=true;return ctx.resume().catch(()=>{})}
 // The one way a song starts: first the sound engine, then the song. The other way round an iPhone gives the lock screen to the engine, and the bar there does nothing
@@ -631,7 +631,7 @@ async function startSong(me,other){const n=++startN,id=curId,on=wake();busy=fals
 if(!direct&&ctx.state!=='running'){busy=true;if(!opened.has(me)){me.play().catch(()=>{});me.pause()} // inside the tap: from now on the phone lets this player start later
 opened.add(me);drawState();await later(1500,on);if(n!==startN)return;busy=false}
 const gap=250-performance.now()+(halted.get(me)??-1e9);if(gap>0&&!direct){busy=true;drawState();await nap(gap);if(n!==startN)return;busy=false}
-opened.add(me);drawState();if(direct)door(1);else if(!fadeT){if(me.paused){out.gain.cancelScheduledValues(0);out.gain.setValueAtTime(0,ctx.currentTime)}openUp()}try{await me.play()}catch(e){if(audio!==me||id!==curId||n!==startN&&e.name!=='NotSupportedError')return;if(other&&e.name==='NotAllowedError')other();else noStart(me,e)}}
+opened.add(me);drawState();if(direct)door(1);else if(!fadeT){if(me.paused){out.gain.cancelScheduledValues(0);out.gain.setValueAtTime(0,ctx.currentTime)}if(me.paused&&!hold&&me.currentTime<.05&&!FX[curFx].wet)door(1);else openUp(FX[curFx].wet?70:0)}try{await me.play()}catch(e){if(audio!==me||id!==curId||n!==startN&&e.name!=='NotSupportedError')return;if(other&&e.name==='NotAllowedError')other();else noStart(me,e)}}
 function noStart(me,e){if(audio!==me||e.name==='AbortError'||!me.paused&&e.name!=='NotSupportedError')return;wants=false;me.pause();quiet();drawState();if(e.name==='NotSupportedError')cannot(e)}
 function noEcho(){if(!FX[curFx].wet)return;const{pan,wet,conv}=fxNodes,n=ctx.createConvolver();n.buffer=conv.buffer;try{pan.disconnect(conv)}catch{}conv.disconnect();pan.connect(n);n.connect(wet);fxNodes.conv=n}
 // Silence at once, without an echo ringing out. The engine goes off a moment later, so pausing and playing quickly is instant, but right away when you leave the app
@@ -660,9 +660,9 @@ els.forEach((a,k)=>{const n=document.createElement('audio');n.id=a.id;n.setAttri
 ctx=null;live=null;norms=[];faders=[];filters=[];fxNodes={};old.close().catch(()=>{});setupAudio();
 if(direct){out.disconnect();live=ctx.createMediaStreamDestination();out.connect(live);mem.srcObject=live.stream}else if(s)put_(audio,s,t,d)}
 const resume=()=>{if(!curId)return;if(broken)rebuild();startSong(audio)};
-function pauseAll(){wants=false;tookAt=0;busy=false;if(swapping){swapping=0;startN++;halt(audio);endFade();put_(audio,byId.get(curId),0,0);quiet();drawState();return}const n=++startN,end=()=>{if(n!==startN)return;if(fadeT)endFade();halt(audio);quiet()};if(ctx?.state==='running'&&!audio.paused&&!direct){door(0);setTimeout(end,30)}else end();drawState()}
+function pauseAll(){wants=false;tookAt=0;busy=false;if(swapping){swapping=0;startN++;halt(audio);endFade();put_(audio,byId.get(curId),0,0);quiet();drawState();return}const n=++startN,end=()=>{if(n!==startN)return;if(fadeT)endFade();halt(audio);quiet()};if(ctx?.state==='running'&&!audio.paused&&!direct){door(0);setTimeout(end,SHUT)}else end();drawState()}
 // A jump inside the song, also without a click
-function jumpTo(t){if(fadeT)endFade();if(!ctx||!wants||busy||audio.paused||direct||ctx.state!=='running'){seekTo(t);return}const me=audio,id=curId;clearTimeout(jumpT);door(0);jumpT=setTimeout(()=>{jumpT=0;if(audio!==me||curId!==id)return;me.addEventListener('seeked',()=>{if(audio===me&&wants&&!jumpT)openUp(45)},{once:true});seekTo(t);lockPos()},20)}
+function jumpTo(t){if(fadeT)endFade();if(!ctx||!wants||busy||audio.paused||direct||ctx.state!=='running'){seekTo(t);return}const me=audio,id=curId;clearTimeout(jumpT);door(0);jumpT=setTimeout(()=>{jumpT=0;if(audio!==me||curId!==id)return;me.addEventListener('seeked',()=>{if(audio===me&&wants&&!jumpT)openUp(45)},{once:true});seekTo(t);lockPos()},SHUT)}
 function onPlay(){if(!wants){if(!tookAt||Date.now()-tookAt>6e5){audio.pause();return}if(direct){wake();door(1)}else{halt(audio);startSong(audio);return}}drawState();lockPos();saveLast()} // the phone may only go on with music that it stopped itself, and not after a long time
 function onPause(a){if(!a.paused||busy)return;if(a.ended&&!atEnd())return;const own=!wants;if(wants){wants=false;startN++;tookAt=a.ended?0:Date.now();if(fadeT)endFade()}if(!own||!rest)quiet(!own);drawState();lockPos();saveLast()}
 function backAgain(){if(document.hidden){if(rest||!wants)quiet();return}if(!audio.paused&&!wants)audio.pause();quiet();drawState();drawTime();lockPos()}
@@ -682,7 +682,7 @@ else if(audio.src)URL.revokeObjectURL(audio.src);
 hold=null;const me=audio;if(direct)air.want(id,s.blob);if(!use)me.src=URL.createObjectURL(s.blob);me.playbackRate=FX[curFx].r;setLevel(me,id);
 startSong(me,fade||use?()=>{audio=old;playId(id)}:0)};curId=id;
 if(fade||direct||!wants||audio.paused||audio.ended||ctx.state!=='running')swap();
-else{door(0);const n=swapping=++startN;busy=true;hold={t:0,d:0};setTimeout(()=>{if(n!==swapping||n!==startN)return;swapping=0;busy=false;noEcho();swap()},20)} // closes the old song without a click, then changes
+else{door(0);const n=swapping=++startN;busy=true;hold={t:0,d:0};setTimeout(()=>{if(n!==swapping||n!==startN)return;swapping=0;busy=false;swap();setTimeout(()=>{if(ctx?.state==='running')noEcho()},30)},SHUT)} // closes the old song without a click, then changes
 
 recent=[id,...recent.filter(i=>i!==id)].slice(0,30);save('prismRecent',recent);heard=0;counted=false;{const c=chosen;chosen=false;const[t,i]=group_&&!c?group_:['song',id];note(t,i,c)}saveQueue();saveLast();drawNow();tellPhone(s)}
 function tellPhone(s){if('mediaSession'in navigator){const m=navigator.mediaSession;m.metadata=new MediaMetadata({title:s.title,artist:who(s),album:s.album,artwork:s.art?[{src:artUrl(s),sizes:'640x640',type:'image/jpeg'}]:[]});
@@ -692,10 +692,6 @@ let hold=null,savedAt=0;
 const at=()=>hold?hold.t:audio.currentTime,seekTo=t=>{if(hold)hold.t=t;audio.currentTime=t};
 function saveLast(){if(!curId)return;savedAt=Date.now();save('prismLast',{id:curId,t:at(),d:audio.duration||hold?.d||0})}
 const saveQueue=()=>save('prismQueue',{queue,order,from,group:group_});
-function carryOn(){const l=LS('prismLast',null),s=l&&byId.get(l.id);if(!s||curId)return;const Q=LS('prismQueue',{}),ok=a=>(a||[]).filter(i=>byId.has(i));
-queue=ok(Q.queue);order=ok(Q.order);from=Q.from||'';group_=Q.group||null;if(!queue.includes(s.id)||!order.includes(s.id))setQueue(byTitle().map(x=>x.id),s.id);
-curId=s.id;hold={t:l.d&&l.t>l.d-2?0:l.t||0,d:l.d||0};const me=audio;me.addEventListener('loadedmetadata',()=>{if(audio===me&&hold)me.currentTime=hold.t},{once:true});
-me.src=URL.createObjectURL(s.blob);me.playbackRate=FX[curFx].r;tellPhone(s);drawNow()}
 onAll(a=>a.addEventListener('playing',()=>{if(a!==audio||!hold)return;const t=hold.t;hold=null;if(a.currentTime<t-1.5)a.currentTime=t}));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveLast()});addEventListener('pagehide',saveLast);
 // Tells the lock screen how long the song is and where it is, so its slider is right and can be dragged
@@ -721,7 +717,7 @@ const atEnd=()=>rep==='off'&&queue.indexOf(curId)===queue.length-1;
 onAll(a=>{a.onplay=()=>{if(a===audio)onPlay()};a.onpause=()=>{if(a===audio)onPause(a)};
 a.onloadedmetadata=a.onplaying=a.onseeked=a.onratechange=e=>{if(a!==audio)return;lockPos();if(e?.type==='playing')playing_()};
 a.onended=()=>{if(a!==audio||busy||atEnd())return;go(1)};
-a.ontimeupdate=()=>{if(a!==audio||busy)return;const D=a.duration;drawTime();if(!a.paused&&performance.now()-seenAt>600)checkSong();if(!a.paused&&stage)return;listen(a);if(!a.paused&&Date.now()-lockAt>1000)lockPos(true);if(!a.paused&&Date.now()-savedAt>3000)saveLast();
+a.ontimeupdate=()=>{if(a!==audio||busy||!wants)return;const D=a.duration;drawTime();if(!a.paused&&performance.now()-seenAt>600)checkSong();if(!a.paused&&stage)return;listen(a);if(!a.paused&&Date.now()-lockAt>1000)lockPos(true);if(!a.paused&&Date.now()-savedAt>3000)saveLast();
 if(direct&&!a.paused&&rep!=='one'&&D-a.currentTime<25&&!atEnd()){const n=byId.get(peek());if(n)air.warm(n.id,n.blob)}
 if(!xf||direct||fadeT||dragging||a.paused||rep==='one'||!isFinite(D)||atEnd())return;
 const left=(D-a.currentTime)/a.playbackRate,len=Math.min(xf,D/a.playbackRate/3);if(left<len+15)prepare();
@@ -792,7 +788,8 @@ const dark=()=>document.documentElement.dataset.theme==='dark',tint=c=>`rgb(${c.
 
 /* ---------- Like a real app: no zooming, no web page menus ---------- */
 for(const k of['gesturestart','gesturechange','gestureend','dblclick','dragstart'])document.addEventListener(k,e=>e.preventDefault(),{passive:false});
-document.addEventListener('touchmove',e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault()},{passive:false});
+for(const k of['touchstart','touchmove'])document.addEventListener(k,e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault()},{passive:false,capture:true});
+{const V=window.visualViewport,m=document.querySelector('meta[name=viewport]'),c=m.content;V?.addEventListener('resize',()=>{if(V.scale>1.01){m.content=c.replace('initial-scale=1','initial-scale=1.001');requestAnimationFrame(()=>{m.content=c})}})} // should a phone zoom anyway, it goes straight back
 document.addEventListener('contextmenu',e=>{if(!e.target.closest?.('input'))e.preventDefault()});
 
 /* ---------- Buttons ---------- */
